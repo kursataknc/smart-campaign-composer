@@ -119,7 +119,9 @@ func TestHTTPAgainstMock_ambiguousTimeoutThenRetryIsOneSend(t *testing.T) {
 	if pe, ok := provider.AsError(err); !ok || pe.Kind != provider.KindTransient {
 		t.Fatalf("first send: want transient timeout, got %v", err)
 	}
-	res, err := s.Send(context.Background(), m)
+	// The retry is a fast replay; give it a generous timeout so a loaded
+	// machine cannot turn the assertion into a second ambiguous timeout.
+	res, err := provider.NewHTTPSender(ts.URL, 2*time.Second).Send(context.Background(), m)
 	if err != nil || !res.Replayed {
 		t.Fatalf("retry: res=%+v err=%v, want a replay of the first send", res, err)
 	}
