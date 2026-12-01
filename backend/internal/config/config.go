@@ -13,10 +13,13 @@ type Config struct {
 	DatabaseURL string
 	SeedUsers   int
 	SeedRNG     int64
+	// SeedForce makes cmd/seed wipe and reload even when data exists.
+	SeedForce bool
 }
 
 // Load reads configuration from environment variables.
-// DATABASE_URL is required; SEED_USERS defaults to 5000 and SEED_RNG to 42.
+// DATABASE_URL is required; SEED_USERS defaults to 5000, SEED_RNG to 42 and
+// SEED_FORCE (set to 1) enables destructive reseeding.
 func Load() (Config, error) {
 	cfg := Config{
 		DatabaseURL: os.Getenv("DATABASE_URL"),
@@ -40,5 +43,6 @@ func Load() (Config, error) {
 		}
 		cfg.SeedRNG = n
 	}
+	cfg.SeedForce = os.Getenv("SEED_FORCE") == "1"
 	return cfg, nil
 }

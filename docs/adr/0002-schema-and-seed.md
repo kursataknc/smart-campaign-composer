@@ -23,5 +23,5 @@ Phase 1 needs a data model that makes the delivery guarantees (no duplicate send
 - **Seeding with `time.Now()` inside the generator:** makes datasets non-reproducible and tests flaky near time boundaries.
 
 ## Consequences
-- Reseeding wipes campaigns, messages and LLM calls too; seed is a dev tool, not a data migration.
+- Reseeding (`SeedAll`) wipes campaigns, messages and LLM calls too, so it is opt-in: `cmd/seed` runs `SeedIfEmpty` by default (a populated database is left alone, serialized by an advisory lock) and only `SEED_FORCE=1` (set by `make seed`) truncates and reloads. This keeps `docker compose up` safe once campaign data exists.
 - Seed timestamps are relative to the run time, so the sample audience stays non-empty whenever you reseed.

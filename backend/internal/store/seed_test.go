@@ -99,3 +99,44 @@ func TestSeedAll_sampleBriefAudienceInDB(t *testing.T) {
 		t.Fatalf("sample brief audience in DB = %d, want >= 50", n)
 	}
 }
+
+func TestSeedIfEmpty_seedsOnlyOnceAndKeepsCampaigns(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	ds := seedDataset()
+
+	seeded, err := store.SeedIfEmpty(ctx, pool, ds)
+	if err != nil || !seeded {
+		t.Fatalf("first call: seeded=%v err=%v, want true,nil", seeded, err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO campaigns(brief) VALUES ('keep me')`); err != nil {
+		t.Fatal(err)
+	}
+
+	seeded, err = store.SeedIfEmpty(ctx, pool, ds)
+	if err != nil || seeded {
+		t.Fatalf("second call: seeded=%v err=%v, want false,nil", seeded, err)
+	}
+	if got := count(t, pool, "campaigns"); got != 1 {
+		t.Errorf("campaigns = %d after second SeedIfEmpty, want 1 (must not truncate)", got)
+	}
+	assertCounts(t, pool, ds)
+}
+
+func TestSeedAll_stillReplacesEverything(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	ds := seedDataset()
+	if err := store.SeedAll(ctx, pool, ds); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO campaigns(brief) VALUES ('wipe me')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SeedAll(ctx, pool, ds); err != nil {
+		t.Fatal(err)
+	}
+	if got := count(t, pool, "campaigns"); got != 0 {
+		t.Errorf("campaigns = %d after forced SeedAll, want 0", got)
+	}
+}
