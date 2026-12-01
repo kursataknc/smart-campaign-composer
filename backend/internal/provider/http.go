@@ -32,7 +32,14 @@ var _ Sender = (*HTTPSender)(nil)
 func NewHTTPSender(baseURL string, timeout time.Duration) *HTTPSender {
 	return &HTTPSender{
 		baseURL: strings.TrimRight(baseURL, "/"),
-		client:  &http.Client{Timeout: timeout},
+		client: &http.Client{
+			Timeout: timeout,
+			// Never follow redirects: a 307/308 would re-POST the message and its
+			// Idempotency-Key to whatever address the response names, and a 301/302
+			// would turn it into a GET. A 3xx is returned as is and classified
+			// as a permanent error (misconfigured base URL).
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
 	}
 }
 

@@ -240,3 +240,33 @@ func TestHTTPSender_otherErrorsAreNotMalformed(t *testing.T) {
 		t.Fatalf("a plain 503 must not be reported as a malformed 2xx: %v", err)
 	}
 }
+
+// A redirect must never be followed: a 307/308 would re-POST the message (with
+// its Idempotency-Key) to whatever address the response names.
+func TestHTTPSender_doesNotFollowRedirects(t *testing.T) {
+	for _, code := range []int{301, 302, 303, 307, 308} {
+		t.Run(fmt.Sprint(code), func(t *testing.T) {
+			var targetHits int32
+			target := stub(t, func(w http.ResponseWriter, r *http.Request) {
+				atomic.AddInt32(&targetHits, 1)
+				_, _ = w.Write([]byte(`{"message_id":"must-never-be-reached"}`))
+			})
+			var firstHits int32
+			first := stub(t, func(w http.ResponseWriter, r *http.Request) {
+				atomic.AddInt32(&firstHits, 1)
+				http.Redirect(w, r, target.URL+r.URL.Path, code)
+			})
+			res, err := NewHTTPSender(first.URL, time.Second).Send(context.Background(), smsFor("k"))
+			pe, ok := AsError(err)
+			if !ok || pe.Kind != KindPermanent || pe.Status != code {
+				t.Fatalf("res=%+v err=%v, want KindPermanent with status %d", res, err, code)
+			}
+			if got := atomic.LoadInt32(&targetHits); got != 0 {
+				t.Fatalf("redirect target received %d request(s): the message was forwarded", got)
+			}
+			if got := atomic.LoadInt32(&firstHits); got != 1 {
+				t.Fatalf("original server got %d requests, want 1", got)
+			}
+		})
+	}
+}
