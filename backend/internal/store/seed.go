@@ -10,19 +10,49 @@ import (
 	"smartcampaign/internal/seeddata"
 )
 
+// seedLockID is the pg_advisory_xact_lock key serializing concurrent seeders.
+const seedLockID int64 = 727274002
+
 // SeedAll replaces all data with ds in one transaction: it truncates every
 // table (restarting identities, so reseeding is repeatable and never
-// duplicates) and bulk-loads the dataset with CopyFrom.
+// duplicates) and bulk-loads the dataset with CopyFrom. It destroys campaigns,
+// messages and LLM calls too; use SeedIfEmpty for anything that runs on startup.
 func SeedAll(ctx context.Context, pool *pgxpool.Pool, ds seeddata.Dataset) error {
+	_, err := seed(ctx, pool, ds, false)
+	return err
+}
+
+// SeedIfEmpty loads ds only when the users table is empty and reports whether
+// it did. A populated database is left untouched, so `docker compose up` never
+// wipes campaigns or messages. Concurrent callers are serialized by an advisory
+// lock, so at most one of them seeds.
+func SeedIfEmpty(ctx context.Context, pool *pgxpool.Pool, ds seeddata.Dataset) (bool, error) {
+	return seed(ctx, pool, ds, true)
+}
+
+func seed(ctx context.Context, pool *pgxpool.Pool, ds seeddata.Dataset, onlyIfEmpty bool) (bool, error) {
 	tx, err := pool.Begin(ctx)
 	if err != nil {
-		return fmt.Errorf("seed: begin: %w", err)
+		return false, fmt.Errorf("seed: begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	if onlyIfEmpty {
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", seedLockID); err != nil {
+			return false, fmt.Errorf("seed: lock: %w", err)
+		}
+		var populated bool
+		if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM users)").Scan(&populated); err != nil {
+			return false, fmt.Errorf("seed: check users: %w", err)
+		}
+		if populated {
+			return false, nil
+		}
+	}
+
 	if _, err := tx.Exec(ctx, `TRUNCATE users, channel_consents, orders, cart_events,
 		campaigns, campaign_contents, llm_calls, messages, message_attempts RESTART IDENTITY CASCADE`); err != nil {
-		return fmt.Errorf("seed: truncate: %w", err)
+		return false, fmt.Errorf("seed: truncate: %w", err)
 	}
 
 	users := make([][]any, len(ds.Users))
@@ -55,11 +85,11 @@ func SeedAll(ctx context.Context, pool *pgxpool.Pool, ds seeddata.Dataset) error
 	}
 	for _, s := range steps {
 		if _, err := tx.CopyFrom(ctx, pgx.Identifier{s.table}, s.cols, pgx.CopyFromRows(s.rows)); err != nil {
-			return fmt.Errorf("seed: copy %s: %w", s.table, err)
+			return false, fmt.Errorf("seed: copy %s: %w", s.table, err)
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("seed: commit: %w", err)
+		return false, fmt.Errorf("seed: commit: %w", err)
 	}
-	return nil
+	return true, nil
 }

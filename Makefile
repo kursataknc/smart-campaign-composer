@@ -5,7 +5,7 @@ help:
 	@echo "make up              start the full stack (docker compose up --build)"
 	@echo "make down            stop the stack and remove volumes"
 	@echo "make test            run backend + frontend tests (no API key needed)"
-	@echo "make seed            (re)seed the database"
+	@echo "make seed            wipe and reseed the dev database (SEED_FORCE=1)"
 	@echo "make scrub-sessions  check ai-sessions/ for secrets and personal data"
 
 up:
@@ -36,7 +36,7 @@ DEV_DATABASE_URL ?= postgres://composer:composer@127.0.0.1:5432/composer?sslmode
 
 seed:
 	@docker compose up -d --wait postgres
-	@cd backend && DATABASE_URL='$(DEV_DATABASE_URL)' go run ./cmd/seed
+	@cd backend && DATABASE_URL='$(DEV_DATABASE_URL)' SEED_FORCE=1 go run ./cmd/seed
 
 scrub-sessions:
 	@sh scripts/scrub-sessions.sh
