@@ -1,0 +1,33 @@
+# Compatible with GNU Make 3.81 (macOS default): no .ONESHELL, no $(file ...).
+.PHONY: help up down logs test test-backend test-frontend seed scrub-sessions
+
+help:
+	@echo "make up              start the full stack (docker compose up --build)"
+	@echo "make down            stop the stack and remove volumes"
+	@echo "make test            run backend + frontend tests (no API key needed)"
+	@echo "make seed            (re)seed the database"
+	@echo "make scrub-sessions  check ai-sessions/ for secrets and personal data"
+
+up:
+	docker compose up --build
+
+down:
+	docker compose down -v
+
+logs:
+	docker compose logs -f
+
+# Filled in as phases land. Tests must never need a real ANTHROPIC_API_KEY.
+test: test-backend test-frontend
+
+test-backend:
+	@echo "backend tests: not implemented yet"
+
+test-frontend:
+	@echo "frontend tests: not implemented yet"
+
+seed:
+	@echo "seed: not implemented yet"
+
+scrub-sessions:
+	@sh scripts/scrub-sessions.sh
