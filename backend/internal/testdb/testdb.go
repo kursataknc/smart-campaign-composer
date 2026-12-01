@@ -41,6 +41,12 @@ func NewEmpty(t *testing.T) *pgxpool.Pool {
 		t.Fatal("TEST_DATABASE_URL is not set; run `make test-backend`")
 	}
 
+	// Parse before creating anything so a bad URL cannot leak a database.
+	u, err := url.Parse(adminURL)
+	if err != nil {
+		t.Fatalf("testdb: parse TEST_DATABASE_URL: %v", err)
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
@@ -59,10 +65,6 @@ func NewEmpty(t *testing.T) *pgxpool.Pool {
 		t.Fatalf("testdb: create database: %v", err)
 	}
 
-	u, err := url.Parse(adminURL)
-	if err != nil {
-		t.Fatalf("testdb: parse TEST_DATABASE_URL: %v", err)
-	}
 	u.Path = "/" + name
 	pool, err := pgxpool.New(ctx, u.String())
 	if err != nil {
