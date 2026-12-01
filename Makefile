@@ -20,8 +20,11 @@ logs:
 # Filled in as phases land. Tests must never need a real ANTHROPIC_API_KEY.
 test: test-backend test-frontend
 
+TEST_DATABASE_URL ?= postgres://composer:composer@127.0.0.1:5433/postgres?sslmode=disable
+
 test-backend:
-	@echo "backend tests: not implemented yet"
+	@docker compose --profile test up -d --wait postgres-test
+	@cd backend && TEST_DATABASE_URL='$(TEST_DATABASE_URL)' go test ./... 2>&1 | tail -40
 
 test-frontend:
 	@echo "frontend tests: not implemented yet"
