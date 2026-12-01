@@ -24,7 +24,7 @@ TEST_DATABASE_URL ?= postgres://composer:composer@127.0.0.1:5433/postgres?sslmod
 
 test-backend:
 	@docker compose --profile test up -d --wait postgres-test
-	@cd backend && TEST_DATABASE_URL='$(TEST_DATABASE_URL)' go test ./... 2>&1 | tail -40
+	@cd backend && TEST_DATABASE_URL='$(TEST_DATABASE_URL)' go test ./... > ../.test-backend.log 2>&1; s=$$?; tail -40 ../.test-backend.log; exit $$s
 
 test-frontend:
 	@echo "frontend tests: not implemented yet"
