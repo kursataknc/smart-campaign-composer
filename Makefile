@@ -29,8 +29,11 @@ test-backend:
 test-frontend:
 	@echo "frontend tests: not implemented yet"
 
+DEV_DATABASE_URL ?= postgres://composer:composer@127.0.0.1:5432/composer?sslmode=disable
+
 seed:
-	@echo "seed: not implemented yet"
+	@docker compose up -d --wait postgres
+	@cd backend && DATABASE_URL='$(DEV_DATABASE_URL)' go run ./cmd/seed
 
 scrub-sessions:
 	@sh scripts/scrub-sessions.sh
