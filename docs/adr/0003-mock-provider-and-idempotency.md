@@ -16,7 +16,8 @@ The dispatcher (Phase 6) must send through an external SMS/email provider that c
 - **The mock records an accepted send before a delay fault sleeps.** A client that times out has therefore really caused a send, and its retry with the same key gets the first result (`Idempotent-Replay: true`) instead of a second send. Replays bypass fault injection.
 - **429 and 5xx faults record nothing**; failed attempts only advance the per-key attempt counter. A retry can then succeed, and a failed attempt does not pin a payload. The same key with a different payload after an accepted send is 422.
 - **No lock is held across `Sleep`** so delayed requests never serialize each other. `Sleep` is an injected function; a `clock` package arrives in Phase 6, and because `Sleep` is injected hard rule 2 is not violated in the meantime.
-- **`Fake` has the same idempotency semantics** and one contract suite runs against both the fake and the HTTP sender talking to the mock.
+- **`Fake` has the same idempotency semantics**, including 422 (`KindPermanent`) for a reused key with a different message, and one contract suite runs against both the fake and the HTTP sender talking to the mock.
+- **`Message.Validate` rejects unusable keys for every Sender:** blank, padded with whitespace, or containing control characters. Otherwise a deterministic failure would surface as a transient one and the fake and the server would disagree about what "the same key" is.
 - The mock exposes `/healthz` and `/stats` (unique accepted sends per channel, replays, injected faults) so Phase 6 tests can assert "exactly N unique sends".
 
 ## Alternatives rejected
@@ -34,5 +35,9 @@ The dispatcher (Phase 6) must send through an external SMS/email provider that c
 - A `2xx` with an unusable body is treated as transient, since the send may have been accepted and a keyed retry is safe. If every retry fails the same way the message ends `failed` although it may have been delivered; `ErrMalformedResponse` exists so Phase 6 can say so in `last_error`.
 
 ## Known limits
+- **Base URL is not validated by the sender.** An empty or malformed URL surfaces as a transient error on every message. Phase 6 config loading must reject it at startup.
+- **The fake cannot script an accepted-but-unseen send** (the provider accepted, the caller saw an error). Phase 6 dispatcher tests that need the ambiguous case must use the HTTP sender against the mock.
+- **The mock's 404/405 responses come from the stdlib mux** and are plain text, not JSON; the client classifies them correctly anyway.
+- **SIGTERM during a delayed request** with `MOCK_DELAY_MS` above the 5 s shutdown grace exits with status 1; irrelevant at the default of 3000 ms.
 - **Oversized request bodies:** the mock rejects bodies over 1 MiB with 400 instead of 413. The client treats both as permanent and no real message comes near 1 MiB, so the effect is nil.
 - **`Retry-After` HTTP-date form is not parsed.** Only integer seconds are. A date is read as 0, so the dispatcher falls back to its own backoff and nobody waits indefinitely. The mock never produces the date form, so deferring this to Phase 6 (a "now" source would have to be injected into the client) is safe.
