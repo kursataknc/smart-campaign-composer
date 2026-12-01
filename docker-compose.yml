@@ -32,6 +32,27 @@ services:
       postgres:
         condition: service_healthy
 
+  # Fake SMS/email provider with seeded faults and Idempotency-Key replay. No database needed.
+  mockprovider:
+    build: ./backend
+    command: ["mockprovider"]
+    restart: unless-stopped
+    environment:
+      MOCK_PROVIDER_ADDR: ${MOCK_PROVIDER_ADDR:-:9090}
+      MOCK_SEED: ${MOCK_SEED:-1}
+      MOCK_RATE_LIMIT_RATE: ${MOCK_RATE_LIMIT_RATE:-0.03}
+      MOCK_SERVER_ERROR_RATE: ${MOCK_SERVER_ERROR_RATE:-0.05}
+      MOCK_DELAY_RATE: ${MOCK_DELAY_RATE:-0.05}
+      MOCK_DELAY_MS: ${MOCK_DELAY_MS:-3000}
+      MOCK_RETRY_AFTER_SECONDS: ${MOCK_RETRY_AFTER_SECONDS:-1}
+    ports:
+      - "127.0.0.1:9090:9090"  # localhost only; other services use the compose network
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9090/healthz >/dev/null || exit 1"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
   # Throwaway Postgres for `make test-backend`; RAM-backed, only started with --profile test.
   postgres-test:
     image: postgres:17-alpine
