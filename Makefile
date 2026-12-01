@@ -1,5 +1,5 @@
 # Compatible with GNU Make 3.81 (macOS default): no .ONESHELL, no $(file ...).
-.PHONY: help up down logs test test-backend test-frontend seed scrub-sessions
+.PHONY: help up down logs test test-scripts test-backend test-frontend seed scrub-sessions
 
 help:
 	@echo "make up              start the full stack (docker compose up --build)"
@@ -18,16 +18,25 @@ logs:
 	docker compose logs -f
 
 # Filled in as phases land. Tests must never need a real ANTHROPIC_API_KEY.
-test: test-backend test-frontend
+test: test-scripts test-backend test-frontend
+
+test-scripts:
+	@sh scripts/test-scrub.sh
+
+TEST_DATABASE_URL ?= postgres://composer:composer@127.0.0.1:5433/postgres?sslmode=disable
 
 test-backend:
-	@echo "backend tests: not implemented yet"
+	@docker compose --profile test up -d --wait postgres-test
+	@cd backend && TEST_DATABASE_URL='$(TEST_DATABASE_URL)' go test ./... > ../.test-backend.log 2>&1; s=$$?; tail -40 ../.test-backend.log; exit $$s
 
 test-frontend:
 	@echo "frontend tests: not implemented yet"
 
+DEV_DATABASE_URL ?= postgres://composer:composer@127.0.0.1:5432/composer?sslmode=disable
+
 seed:
-	@echo "seed: not implemented yet"
+	@docker compose up -d --wait postgres
+	@cd backend && DATABASE_URL='$(DEV_DATABASE_URL)' go run ./cmd/seed
 
 scrub-sessions:
 	@sh scripts/scrub-sessions.sh

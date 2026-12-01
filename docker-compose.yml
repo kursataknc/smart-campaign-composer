@@ -19,5 +19,36 @@ services:
       timeout: 3s
       retries: 20
 
+  # One-shot: applies migrations and seeds fake users, then exits 0.
+  seed:
+    build: ./backend
+    command: ["seed"]
+    restart: "no"
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-composer}:${POSTGRES_PASSWORD:-composer}@postgres:5432/${POSTGRES_DB:-composer}?sslmode=disable
+      SEED_USERS: ${SEED_USERS:-5000}
+      SEED_RNG: ${SEED_RNG:-42}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Throwaway Postgres for `make test-backend`; RAM-backed, only started with --profile test.
+  postgres-test:
+    image: postgres:17-alpine
+    profiles: ["test"]
+    environment:
+      POSTGRES_USER: composer
+      POSTGRES_PASSWORD: composer
+      POSTGRES_DB: postgres
+    ports:
+      - "127.0.0.1:5433:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U composer -d postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
 volumes:
   pgdata:
