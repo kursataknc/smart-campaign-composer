@@ -12,13 +12,26 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"smartcampaign/internal/store"
+	"smartcampaign/migrations"
 )
 
-// New creates a fresh database t_<random> on the server named by
+// New returns a fresh database (see NewEmpty) with every embedded migration applied.
+func New(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+	pool := NewEmpty(t)
+	if err := store.Migrate(context.Background(), pool, migrations.FS); err != nil {
+		t.Fatalf("testdb: migrate: %v", err)
+	}
+	return pool
+}
+
+// NewEmpty creates a fresh database t_<random> on the server named by
 // TEST_DATABASE_URL and returns a pool connected to it. Cleanup closes the pool
 // and drops the database. It skips only when TEST_DATABASE_URL is unset AND
 // CI_ALLOW_SKIP=1; otherwise a missing URL fails the test loudly.
-func New(t *testing.T) *pgxpool.Pool {
+func NewEmpty(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 	adminURL := os.Getenv("TEST_DATABASE_URL")
 	if adminURL == "" {
