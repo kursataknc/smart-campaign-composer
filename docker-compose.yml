@@ -1,0 +1,21 @@
+# Skeleton. Services are added as each phase lands (see docs/adr and the plan).
+# Final goal: `docker compose up` brings up postgres, migrations+seed, mockprovider, server, frontend.
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-composer}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-composer}
+      POSTGRES_DB: ${POSTGRES_DB:-composer}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  pgdata:

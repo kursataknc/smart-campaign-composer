@@ -1,0 +1,26 @@
+# Secrets and local config
+.env
+.env.*
+!.env.example
+
+# Go
+backend/bin/
+*.test
+*.out
+coverage.*
+
+# Node / frontend
+node_modules/
+frontend/dist/
+*.log
+
+# OS / editor / tooling
+.DS_Store
+.idea/
+.vscode/
+.remember/
+.omc/
+.claude/settings.local.json
+
+# Raw, unscrubbed session exports (scrubbed ones live in ai-sessions/)
+ai-sessions/_raw/
