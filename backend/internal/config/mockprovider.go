@@ -10,6 +10,14 @@ import (
 	"smartcampaign/internal/provider/mockserver"
 )
 
+// Upper bounds keep the multiplication to time.Duration far from int64
+// overflow (a huge value would wrap to a negative duration and silently turn
+// delay faults into instant responses) and are generous for a test double.
+const (
+	maxDelayMS           = 3_600_000 // one hour
+	maxRetryAfterSeconds = 3_600     // one hour
+)
+
 // MockProvider is the configuration of cmd/mockprovider. It needs no database.
 type MockProvider struct {
 	Addr string
@@ -64,16 +72,16 @@ func LoadMockProvider() (MockProvider, error) {
 	if err != nil {
 		return MockProvider{}, err
 	}
-	if ms <= 0 {
-		return MockProvider{}, fmt.Errorf("config: MOCK_DELAY_MS must be positive, got %d", ms)
+	if ms <= 0 || ms > maxDelayMS {
+		return MockProvider{}, fmt.Errorf("config: MOCK_DELAY_MS must be between 1 and %d, got %d", maxDelayMS, ms)
 	}
 	cfg.DelayDuration = time.Duration(ms) * time.Millisecond
 	secs, err := envInt64("MOCK_RETRY_AFTER_SECONDS", 1)
 	if err != nil {
 		return MockProvider{}, err
 	}
-	if secs <= 0 {
-		return MockProvider{}, fmt.Errorf("config: MOCK_RETRY_AFTER_SECONDS must be positive, got %d", secs)
+	if secs <= 0 || secs > maxRetryAfterSeconds {
+		return MockProvider{}, fmt.Errorf("config: MOCK_RETRY_AFTER_SECONDS must be between 1 and %d, got %d", maxRetryAfterSeconds, secs)
 	}
 	cfg.RetryAfter = time.Duration(secs) * time.Second
 	return cfg, nil

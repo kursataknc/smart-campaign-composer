@@ -74,6 +74,11 @@ func TestLoadMockProvider_rejectsBadValues(t *testing.T) {
 		{"delay not a number", map[string]string{"MOCK_DELAY_MS": "fast"}, []string{"MOCK_DELAY_MS"}},
 		{"retry after zero", map[string]string{"MOCK_RETRY_AFTER_SECONDS": "0"}, []string{"MOCK_RETRY_AFTER_SECONDS"}},
 		{"seed not a number", map[string]string{"MOCK_SEED": "x"}, []string{"MOCK_SEED"}},
+		{"delay overflows to negative", map[string]string{"MOCK_DELAY_MS": "9223372036854775807"}, []string{"MOCK_DELAY_MS"}},
+		{"delay overflows far into the past", map[string]string{"MOCK_DELAY_MS": "9300000000000"}, []string{"MOCK_DELAY_MS"}},
+		{"delay above one hour", map[string]string{"MOCK_DELAY_MS": "3600001"}, []string{"MOCK_DELAY_MS"}},
+		{"retry after overflows to negative", map[string]string{"MOCK_RETRY_AFTER_SECONDS": "9223372036854775807"}, []string{"MOCK_RETRY_AFTER_SECONDS"}},
+		{"retry after above one hour", map[string]string{"MOCK_RETRY_AFTER_SECONDS": "3601"}, []string{"MOCK_RETRY_AFTER_SECONDS"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -99,5 +104,18 @@ func TestLoadMockProvider_noDatabaseURLNeeded(t *testing.T) {
 	t.Setenv("DATABASE_URL", "")
 	if _, err := LoadMockProvider(); err != nil {
 		t.Fatalf("mock provider must not need DATABASE_URL: %v", err)
+	}
+}
+
+func TestLoadMockProvider_acceptsUpperBounds(t *testing.T) {
+	clearMockEnv(t)
+	t.Setenv("MOCK_DELAY_MS", "3600000")
+	t.Setenv("MOCK_RETRY_AFTER_SECONDS", "3600")
+	got, err := LoadMockProvider()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.DelayDuration != time.Hour || got.RetryAfter != time.Hour {
+		t.Fatalf("got %v and %v", got.DelayDuration, got.RetryAfter)
 	}
 }
