@@ -74,7 +74,7 @@ func (h *HTTPSender) Send(ctx context.Context, m Message) (Result, error) {
 		if err := json.Unmarshal(body, &ok); err != nil || ok.MessageID == "" {
 			// The provider may have accepted the send; retrying with the same
 			// idempotency key is safe, so treat it as transient.
-			return Result{}, &Error{Kind: KindTransient, Status: resp.StatusCode, Err: errors.New("unusable success response body")}
+			return Result{}, &Error{Kind: KindTransient, Status: resp.StatusCode, Err: ErrMalformedResponse}
 		}
 		return Result{ProviderMessageID: ok.MessageID, Replayed: resp.Header.Get("Idempotent-Replay") == "true"}, nil
 	}

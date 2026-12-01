@@ -6,6 +6,13 @@ import (
 	"time"
 )
 
+// ErrMalformedResponse is wrapped in an *Error (KindTransient, Status 2xx) when
+// the provider answered with a success status but an unusable body. The send
+// may well have been accepted, so retrying with the same idempotency key is
+// safe, but a dispatcher that gives up should record the outcome as uncertain
+// (delivered, not confirmed) rather than as a plain failure.
+var ErrMalformedResponse = errors.New("provider: success status with an unusable response body; the send may have been accepted")
+
 // Kind classifies a provider failure into the retry policy of the spec.
 type Kind int
 

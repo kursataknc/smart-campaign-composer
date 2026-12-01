@@ -211,11 +211,32 @@ func TestHTTPSender_connectionRefusedIsTransient(t *testing.T) {
 	}
 }
 
-func TestHTTPSender_unusable2xxBodyIsTransient(t *testing.T) {
-	ts := stub(t, func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(`not json`)) })
+func TestHTTPSender_unusable2xxBodyIsTransientAndMalformed(t *testing.T) {
+	for name, body := range map[string]string{
+		"not json":         `not json`,
+		"missing id":       `{}`,
+		"empty id":         `{"message_id":""}`,
+		"empty body":       ``,
+		"wrong field type": `{"message_id":42}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			ts := stub(t, func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(body)) })
+			_, err := NewHTTPSender(ts.URL, time.Second).Send(context.Background(), smsFor("k"))
+			pe, ok := AsError(err)
+			if !ok || pe.Kind != KindTransient || pe.Status != 200 {
+				t.Fatalf("err = %v", err)
+			}
+			if !errors.Is(err, ErrMalformedResponse) {
+				t.Fatalf("errors.Is(err, ErrMalformedResponse) = false for %v", err)
+			}
+		})
+	}
+}
+
+func TestHTTPSender_otherErrorsAreNotMalformed(t *testing.T) {
+	ts := stub(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(503) })
 	_, err := NewHTTPSender(ts.URL, time.Second).Send(context.Background(), smsFor("k"))
-	pe, ok := AsError(err)
-	if !ok || pe.Kind != KindTransient || pe.Status != 200 {
-		t.Fatalf("err = %v", err)
+	if errors.Is(err, ErrMalformedResponse) {
+		t.Fatalf("a plain 503 must not be reported as a malformed 2xx: %v", err)
 	}
 }
