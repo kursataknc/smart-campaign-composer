@@ -1,20 +1,32 @@
 #!/bin/sh
 # Fails (exit 1) if anything in ai-sessions/ looks like a secret or personal data.
 # Patterns are intentionally broad; review hits by hand, then redact.
-# Add repo-specific personal strings (name, email, home dir) to ai-sessions/.scrub-extra
-# (one extended-regex per line, file is gitignored-by-convention: keep it local).
+# Known non-personal tokens are stripped before matching (see ALLOW below).
+# Add repo-specific personal strings (name, project names, home dir) to ai-sessions/.scrub-extra
+# (one extended-regex per line; keep that file local, it is not meant to be shared).
+# SCRUB_DIR overrides the scanned directory (used by scripts/test-scrub.sh).
 
-DIR="ai-sessions"
+DIR="${SCRUB_DIR:-ai-sessions}"
 [ -d "$DIR" ] || { echo "no $DIR/ directory"; exit 0; }
 
-PATTERNS='sk-ant-[A-Za-z0-9_-]+|ANTHROPIC_API_KEY=[^ ]+|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]+|-----BEGIN [A-Z ]*PRIVATE KEY-----|/Users/[A-Za-z0-9._-]+|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'
+# Real Anthropic keys are sk-ant- followed by 20+ key characters; the bare prefix in prose is fine.
+PATTERNS='sk-ant-[A-Za-z0-9_-]{20,}|ANTHROPIC_API_KEY=[^ ]+|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]+|-----BEGIN [A-Z ]*PRIVATE KEY-----|/Users/[A-Za-z0-9][A-Za-z0-9._-]*|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'
 
-HITS=$(grep -rEn --exclude='.scrub-extra' "$PATTERNS" "$DIR" 2>/dev/null)
-if [ -f "$DIR/.scrub-extra" ]; then
-  EXTRA=$(grep -rEnf "$DIR/.scrub-extra" --exclude='.scrub-extra' "$DIR" 2>/dev/null)
-  HITS="$HITS
-$EXTRA"
-fi
+# Public, non-personal addresses (commit attribution, GitHub noreply). Removed per line, so
+# line numbers stay correct and a real address on the same line is still caught.
+ALLOW='s/noreply@anthropic\.com//g; s/[A-Za-z0-9._%+-]*@users\.noreply\.github\.com//g'
+
+HITS=""
+for f in $(find "$DIR" -type f ! -name '.scrub-extra'); do
+  H=$(sed "$ALLOW" "$f" | grep -En "$PATTERNS" | sed "s|^|$f:|")
+  [ -n "$H" ] && HITS="$HITS
+$H"
+  if [ -f "$DIR/.scrub-extra" ]; then
+    X=$(grep -Enf "$DIR/.scrub-extra" "$f" | sed "s|^|$f:|")
+    [ -n "$X" ] && HITS="$HITS
+$X"
+  fi
+done
 
 HITS=$(printf '%s' "$HITS" | sed '/^$/d')
 if [ -n "$HITS" ]; then
