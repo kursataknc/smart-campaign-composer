@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // Channel is a delivery channel. Exactly two exist.
@@ -41,8 +42,11 @@ func (m Message) Validate() error {
 	default:
 		return fmt.Errorf("%w: unknown channel %q", ErrInvalidMessage, m.Channel)
 	}
-	if m.IdempotencyKey == "" {
+	if strings.TrimSpace(m.IdempotencyKey) == "" {
 		return fmt.Errorf("%w: %w", ErrInvalidMessage, ErrMissingIdempotencyKey)
+	}
+	if err := validateKeyChars(m.IdempotencyKey); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidMessage, err)
 	}
 	if m.To == "" {
 		return fmt.Errorf("%w: empty recipient", ErrInvalidMessage)
@@ -67,4 +71,21 @@ type Result struct {
 // validation failures wrap ErrInvalidMessage; context errors are returned as is.
 type Sender interface {
 	Send(ctx context.Context, m Message) (Result, error)
+}
+
+// validateKeyChars keeps the key safe to use as an HTTP header value and
+// identical on every Sender: no control characters (net/http would refuse
+// them and the failure would be misread as transient), no surrounding
+// whitespace (the server trims it, so "k " and "k" would be one key there and
+// two keys in the fake).
+func validateKeyChars(key string) error {
+	if key != strings.TrimSpace(key) {
+		return errors.New("idempotency key must not have leading or trailing whitespace")
+	}
+	for _, r := range key {
+		if r < 0x20 || r == 0x7f {
+			return errors.New("idempotency key must not contain control characters")
+		}
+	}
+	return nil
 }

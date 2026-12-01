@@ -74,6 +74,14 @@ func runContract(t *testing.T, newSender func(t *testing.T) provider.Sender) {
 			t.Fatalf("got %v", err)
 		}
 	})
+	t.Run("unusable_keys_rejected_before_sending", func(t *testing.T) {
+		s := newSender(t)
+		for _, k := range []string{" ", "k ", "k\n", "k\r\nX-Evil: 1"} {
+			if _, err := s.Send(context.Background(), sms(k)); !errors.Is(err, provider.ErrInvalidMessage) {
+				t.Fatalf("key %q: got %v", k, err)
+			}
+		}
+	})
 	t.Run("invalid_message_rejected", func(t *testing.T) {
 		bad := []provider.Message{
 			{Channel: "push", To: "x", Body: "b", IdempotencyKey: "k"},
