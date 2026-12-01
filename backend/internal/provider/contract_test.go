@@ -47,6 +47,28 @@ func runContract(t *testing.T, newSender func(t *testing.T) provider.Sender) {
 			t.Fatalf("first=%+v second=%+v", first, second)
 		}
 	})
+	t.Run("same_key_different_payload_is_permanent", func(t *testing.T) {
+		s := newSender(t)
+		first, err := s.Send(context.Background(), sms("c5"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		different := sms("c5")
+		different.Body = "a different message"
+		otherChannel := email("c5")
+		for name, m := range map[string]provider.Message{"different body": different, "different channel": otherChannel} {
+			_, err := s.Send(context.Background(), m)
+			pe, ok := provider.AsError(err)
+			if !ok || pe.Kind != provider.KindPermanent || pe.Status != 422 {
+				t.Fatalf("%s: want permanent 422, got %v", name, err)
+			}
+		}
+		// the original message is still replayable and nothing new was accepted
+		again, err := s.Send(context.Background(), sms("c5"))
+		if err != nil || !again.Replayed || again.ProviderMessageID != first.ProviderMessageID {
+			t.Fatalf("original replay after conflicts: %+v %v", again, err)
+		}
+	})
 	t.Run("empty_key_rejected", func(t *testing.T) {
 		if _, err := newSender(t).Send(context.Background(), sms("")); !errors.Is(err, provider.ErrMissingIdempotencyKey) {
 			t.Fatalf("got %v", err)

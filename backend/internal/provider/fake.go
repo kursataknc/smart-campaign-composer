@@ -2,23 +2,30 @@ package provider
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 )
 
 // Fake is an in-process Sender for tests. It mirrors the provider's
 // idempotency semantics: a key that was already accepted returns the first
-// result with Replayed set and is not recorded again.
+// result with Replayed set and is not recorded again, and the same key with a
+// different message is a permanent 422 (as the real provider answers).
 type Fake struct {
 	mu       sync.Mutex
 	script   []error
 	accepted []Message
-	results  map[string]Result
+	results  map[string]accepted
 	attempts int
 }
 
+type accepted struct {
+	msg Message // Message is comparable: equality is the payload fingerprint
+	res Result
+}
+
 func NewFake() *Fake {
-	return &Fake{results: make(map[string]Result)}
+	return &Fake{results: make(map[string]accepted)}
 }
 
 // Enqueue scripts the outcome of the next calls, in order. A nil entry means
@@ -39,7 +46,11 @@ func (f *Fake) Send(ctx context.Context, m Message) (Result, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.attempts++
-	if r, ok := f.results[m.IdempotencyKey]; ok {
+	if prev, ok := f.results[m.IdempotencyKey]; ok {
+		if prev.msg != m {
+			return Result{}, &Error{Kind: KindPermanent, Status: 422, Err: errors.New("idempotency key was already used with a different message")}
+		}
+		r := prev.res
 		r.Replayed = true
 		return r, nil
 	}
@@ -51,7 +62,7 @@ func (f *Fake) Send(ctx context.Context, m Message) (Result, error) {
 		}
 	}
 	r := Result{ProviderMessageID: fmt.Sprintf("fake-%d", len(f.accepted)+1)}
-	f.results[m.IdempotencyKey] = r
+	f.results[m.IdempotencyKey] = accepted{msg: m, res: r}
 	f.accepted = append(f.accepted, m)
 	return r, nil
 }
