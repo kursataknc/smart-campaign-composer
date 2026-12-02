@@ -41,3 +41,44 @@ export async function errorFromResponse(res: Response): Promise<ApiError> {
   }
   return new ApiError(res.status, proxyCodes[res.status] ?? 'bad_response')
 }
+
+const generic = 'Something went wrong. Try again.'
+
+// One UI sentence per error code. Backend codes come from
+// backend/internal/api/errors.go (a test fails when a new one is not mapped
+// here); the rest are raised by the client itself. Unknown codes get the
+// generic sentence, never the raw text.
+const messages: Record<string, string> = {
+  invalid_request: 'The request was not valid. Reload the page and try again.',
+  brief_empty: 'The brief is empty. Describe the campaign you want.',
+  brief_too_long: 'The brief is too long (limit: 2000 characters).',
+  brief_invalid: 'The brief contains control characters. Remove them and try again.',
+  not_found: 'Campaign not found.',
+  body_too_large: 'The request is too large.',
+  unsupported_media_type: 'The request could not be sent. Reload the page and try again.',
+  invalid_state: 'The campaign is not in a state that allows this.',
+  segment_missing: 'The campaign has no audience yet.',
+  content_missing: 'The campaign has no content yet.',
+  revision_required: 'The content version could not be determined. Reload and try again.',
+  content_changed: 'The content changed elsewhere. Reload to review the current version.',
+  empty_audience: 'Nobody can receive this campaign, so it cannot be approved.',
+  content_invalid: 'The content is not valid (empty, an unknown {{variable}} or forbidden characters).',
+  content_over_limit: 'The content is over a length limit (SMS 160, email subject 80 characters, measured with the longest first name in the audience).',
+  llm_refused: 'The AI declined this request. Rephrase the brief.',
+  llm_invalid_output: 'The AI answered in an invalid format, even after one retry. Try again or change the brief.',
+  llm_truncated: 'The AI’s answer was cut off. Try again.',
+  llm_unavailable: 'The AI service is unavailable. Try again later.',
+  llm_misconfigured: 'The AI service is not configured correctly.',
+  internal: 'Something went wrong on the server. Try again.',
+  unavailable: 'The service is not ready. Try again in a moment.',
+  network: 'Could not reach the server. Check your connection and try again.',
+  bad_gateway: 'The server is not reachable right now. Try again in a moment.',
+  gateway_timeout: 'The server took too long to answer. Try again.',
+  bad_response: generic,
+  stream_ended: 'The content stream ended before the result arrived. Generate again.',
+  bad_event: 'The server sent an event this page could not read. Generate again.',
+}
+
+export function messageFor(code: string): string {
+  return Object.hasOwn(messages, code) ? messages[code]! : generic
+}
