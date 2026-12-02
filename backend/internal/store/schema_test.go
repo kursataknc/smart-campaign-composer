@@ -106,3 +106,14 @@ func TestSchema_queuedPartialIndexExists(t *testing.T) {
 		t.Errorf("index def %q should filter on %q", def, want)
 	}
 }
+
+func TestMigration0002_llmCallsAuditColumns(t *testing.T) {
+	pool := testdb.New(t)
+	for _, col := range []string{"stop_reason", "cache_read_tokens", "cache_creation_tokens"} {
+		var n int
+		err := pool.QueryRow(context.Background(), `SELECT count(*) FROM information_schema.columns WHERE table_name = 'llm_calls' AND column_name = $1`, col).Scan(&n)
+		if err != nil || n != 1 {
+			t.Errorf("llm_calls.%s present = %d (err %v)", col, n, err)
+		}
+	}
+}

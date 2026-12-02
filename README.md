@@ -2,7 +2,7 @@
 
 Turns a marketer's natural-language brief into an audience segment plus SMS and email copy using Claude, asks a human to approve, sends through a rate-limited queue to a mock provider, and shows live delivery status.
 
-> Status: Phases 1-3 done (schema, migrations, seed, mock provider, segment DSL and compiler). LLM, content, queue, API and frontend are later phases.
+> Status: Phases 1-4 done (schema, migrations, seed, mock provider, segment DSL and compiler, LLM layer with content validation and audit). Queue, API and frontend are later phases.
 
 ## Architecture (so far)
 - `backend/migrations/`: plain SQL, embedded in the binary and applied by `store.Migrate` (ordered, one transaction per file, advisory-locked).
@@ -11,7 +11,9 @@ Turns a marketer's natural-language brief into an audience segment plus SMS and 
 - `backend/cmd/seed`: migrates, then seeds; `docker compose up` runs it as a one-shot `seed` service.
 - `backend/internal/provider`: the `Sender` interface (`Send(ctx, Message) (Result, error)`), classified errors (`KindTransient`, `KindRateLimited`, `KindPermanent`), a real `HTTPSender` and an in-process `Fake`; one contract suite runs against both.
 - `backend/internal/provider/mockserver` and `backend/cmd/mockprovider`: the fake SMS/email provider. It injects 429 with `Retry-After`, 5xx and slow responses from a seeded, order-independent draw, and replays the first result for a repeated `Idempotency-Key`. See [ADR-0003](docs/adr/0003-mock-provider-and-idempotency.md).
-- `backend/internal/segment`: the segment DSL. `Parse` (size, nesting and duplicate/unknown-key limits) -> `Validate` (one allowlist table of fields, operators, relations, enums; depth, node and value limits) -> `Compile(node, channel, clock)` to `{SQL, Args}`: fixed text plus `$n` only, with the channel consent filter always wrapped around the whole tree. `JSONSchema()` generates the closed schema the Phase 4 LLM tool will use. See [ADR-0004](docs/adr/0004-segment-dsl-and-compiler.md).
+- `backend/internal/segment`: the segment DSL. `Parse` (size, nesting and duplicate/unknown-key limits) -> `Validate` (one allowlist table of fields, operators, relations, enums; depth, node and value limits) -> `Compile(node, channel, clock)` to `{SQL, Args}`: fixed text plus `$n` only, with the channel consent filter always wrapped around the whole tree. `JSONSchema()` generates the closed schema the LLM tool uses; `Marshal` re-encodes the parsed tree (that, not model text, is what is stored); `CheckCatalog` rejects city/language/category values that do not exist in the data (so `İstanbul` is a visible error, not an empty audience). See [ADR-0004](docs/adr/0004-segment-dsl-and-compiler.md).
+- `backend/internal/llm`: `Service` turns a brief into a validated segment rule (`Segment`) and into streamed SMS/email copy (`StreamContent`, previews then exactly one validated `final` event). Policy lives once in the service (JSON-quoted brief, parse/validate/catalog check, ONE repair call, `max_tokens` and refusal are terminal, every call audited in `llm_calls`); the transport is the one-method `Model` interface with a real `AnthropicModel`, a scripted `FakeModel` and a demo model for `LLM_MODE=mock` (default, no key needed). Eval fixtures are in `backend/testdata/llm`; a real-API check sits behind `-tags live` and never runs in `make test`. See [ADR-0005](docs/adr/0005-llm-layer.md).
+- `backend/internal/content`: `{{first_name}}` templates, SMS <= 160 and subject <= 80 runes measured worst-case at validation and again after rendering; over limit is an error, never a truncation; `Validated` can only be built by `Validate`.
 - `backend/internal/clock`: `Clock` interface with real and fake implementations; `within_days` windows read `now` from it.
 
 ## Data model
@@ -26,7 +28,10 @@ curl -s localhost:9090/stats    # unique accepted sends, replays, injected fault
 Run it twice with the same key and the second answer carries `Idempotent-Replay: true` with the same `message_id`. Fault behavior is tuned by `MOCK_SEED`, `MOCK_RATE_LIMIT_RATE`, `MOCK_SERVER_ERROR_RATE`, `MOCK_DELAY_RATE`, `MOCK_DELAY_MS` and `MOCK_RETRY_AFTER_SECONDS` (see `.env.example`); the same seed gives the same faults for the same keys and attempts.
 
 ## Not built yet
-LLM integration, content generation, queue/dispatcher, HTTP API, frontend.
+Queue/dispatcher, HTTP API (including the Phase 5 `empty_audience` warning contract in ADR-0005), frontend.
+
+## LLM configuration
+`LLM_MODE` (`mock` default | `anthropic`), `ANTHROPIC_API_KEY` (only read from the environment), `LLM_MODEL` (`claude-sonnet-5-5`), `LLM_MAX_TOKENS` (8192), `LLM_EFFORT` (`medium`), `LLM_TOOL_CHOICE` (`auto` | `forced`), `LLM_TIMEOUT_SECONDS` (60). There is no temperature setting; see ADR-0005. Manual real-API check: `ANTHROPIC_API_KEY=... go test -tags live -run Live -v ./internal/llm` from `backend/`.
 
 ## Quick start (target)
 ```sh

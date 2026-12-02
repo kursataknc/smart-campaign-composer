@@ -1,0 +1,41 @@
+{
+  "name": "content_sms_over_limit_repaired",
+  "kind": "content",
+  "brief": "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun.",
+  "worst": {
+    "max_first_name_runes": 12
+  },
+  "steps": [
+    {
+      "stop": "tool_use",
+      "tool_input": {
+        "sms_body": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "email_subject": "Konu",
+        "email_body": "Gövde {{first_name}}"
+      }
+    },
+    {
+      "stop": "tool_use",
+      "tool_input": {
+        "sms_body": "Merhaba {{first_name}}, sepetin seni bekliyor! %30 indirim bugün geçerli.",
+        "email_subject": "Sepetin için %30 indirim",
+        "email_body": "Selam {{first_name}}, sepetindekiler seni bekliyor. İndirim bugün bitiyor."
+      }
+    }
+  ],
+  "expect": {
+    "outcome": "ok",
+    "calls": 2,
+    "repaired": true,
+    "final": {
+      "sms_body": "Merhaba {{first_name}}, sepetin seni bekliyor! %30 indirim bugün geçerli.",
+      "email_subject": "Sepetin için %30 indirim",
+      "email_body": "Selam {{first_name}}, sepetindekiler seni bekliyor. İndirim bugün bitiyor."
+    },
+    "request_user_contains": {
+      "2": [
+        "limit is 160"
+      ]
+    }
+  }
+}

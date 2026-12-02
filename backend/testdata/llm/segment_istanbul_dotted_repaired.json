@@ -1,0 +1,39 @@
+{
+  "name": "segment_istanbul_dotted_repaired",
+  "kind": "segment",
+  "brief": "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun.",
+  "steps": [
+    {
+      "stop": "tool_use",
+      "tool_input": {
+        "field": "city",
+        "op": "eq",
+        "value": "İstanbul"
+      }
+    },
+    {
+      "stop": "tool_use",
+      "tool_input": {
+        "field": "city",
+        "op": "eq",
+        "value": "Istanbul"
+      }
+    }
+  ],
+  "expect": {
+    "outcome": "ok",
+    "calls": 2,
+    "repaired": true,
+    "rule": {
+      "field": "city",
+      "op": "eq",
+      "value": "Istanbul"
+    },
+    "request_user_contains": {
+      "2": [
+        "not a known city",
+        "Istanbul"
+      ]
+    }
+  }
+}

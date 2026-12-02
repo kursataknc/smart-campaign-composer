@@ -1,0 +1,80 @@
+{
+  "name": "segment_malformed_json_repaired",
+  "kind": "segment",
+  "brief": "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun.",
+  "steps": [
+    {
+      "stop": "tool_use",
+      "tool_input": "{\"and\":[{\"field\":\"city\",\"op\":\"eq\""
+    },
+    {
+      "stop": "tool_use",
+      "tool_input": {
+        "and": [
+          {
+            "field": "city",
+            "op": "eq",
+            "value": "Istanbul"
+          },
+          {
+            "exists": {
+              "relation": "cart_events",
+              "within_days": 30,
+              "where": [
+                {
+                  "field": "event_type",
+                  "op": "eq",
+                  "value": "added"
+                }
+              ]
+            }
+          },
+          {
+            "not_exists": {
+              "relation": "orders",
+              "within_days": 30
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "expect": {
+    "outcome": "ok",
+    "calls": 2,
+    "repaired": true,
+    "rule": {
+      "and": [
+        {
+          "field": "city",
+          "op": "eq",
+          "value": "Istanbul"
+        },
+        {
+          "exists": {
+            "relation": "cart_events",
+            "within_days": 30,
+            "where": [
+              {
+                "field": "event_type",
+                "op": "eq",
+                "value": "added"
+              }
+            ]
+          }
+        },
+        {
+          "not_exists": {
+            "relation": "orders",
+            "within_days": 30
+          }
+        }
+      ]
+    },
+    "request_user_contains": {
+      "2": [
+        "Problems:"
+      ]
+    }
+  }
+}
