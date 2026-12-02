@@ -23,6 +23,7 @@ func Parse(data []byte) (Node, error) {
 	if err := dec.Decode(&n); err != nil {
 		return Node{}, invalid("decode: %s", echo(err.Error()))
 	}
+	normalize(&n)
 	return n, nil
 }
 
