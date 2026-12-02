@@ -26,7 +26,7 @@ func approvable(t *testing.T) (*env, string) {
 
 func TestApprove_QueuesRenderedMessages(t *testing.T) {
 	e, id := approvable(t)
-	c, err := e.svc.Approve(context.Background(), id, ApproveOptions{})
+	c, err := e.svc.Approve(context.Background(), id, ApproveOptions{Revision: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,12 +59,12 @@ func TestApprove_QueuesRenderedMessages(t *testing.T) {
 
 func TestApprove_Twice_IsIdempotent(t *testing.T) {
 	e, id := approvable(t)
-	first, err := e.svc.Approve(context.Background(), id, ApproveOptions{})
+	first, err := e.svc.Approve(context.Background(), id, ApproveOptions{Revision: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
 	e.clk.Advance(3600e9)
-	second, err := e.svc.Approve(context.Background(), id, ApproveOptions{})
+	second, err := e.svc.Approve(context.Background(), id, ApproveOptions{Revision: 1})
 	if err != nil {
 		t.Fatalf("second approval must not be an error: %v", err)
 	}
@@ -91,7 +91,7 @@ func TestApprove_ConcurrentDouble(t *testing.T) {
 			defer done.Done()
 			ready.Done()
 			start.Wait()
-			results[i], errs[i] = e.svc.Approve(context.Background(), id, ApproveOptions{})
+			results[i], errs[i] = e.svc.Approve(context.Background(), id, ApproveOptions{Revision: 1})
 		}(i)
 	}
 	ready.Wait()
@@ -164,7 +164,7 @@ func TestApprove_ConsentRevokedAfterPreview(t *testing.T) {
 	}
 	addUser(t, e.pool, userSpec{ID: 7, First: "Yeni", SMS: "granted", Email: "granted", CartDaysAgo: 2})
 	addUser(t, e.pool, userSpec{ID: 8, First: "Daha", SMS: "granted", Email: "granted", CartDaysAgo: 2})
-	c, err := e.svc.Approve(ctx, id, ApproveOptions{})
+	c, err := e.svc.Approve(ctx, id, ApproveOptions{Revision: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +203,7 @@ func TestApprove_LongNameAfterValidation(t *testing.T) {
 	}
 	long := strings.Repeat("n", 70)
 	addUser(t, e.pool, userSpec{ID: 30, First: long, SMS: "granted", Email: "revoked", CartDaysAgo: 2})
-	c, err := e.svc.Approve(ctx, id, ApproveOptions{})
+	c, err := e.svc.Approve(ctx, id, ApproveOptions{Revision: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,13 +227,13 @@ func TestApprove_EmptyAudience(t *testing.T) {
 	if _, err := e.pool.Exec(ctx, `UPDATE channel_consents SET status='revoked'`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.svc.Approve(ctx, id, ApproveOptions{}); !errors.Is(err, ErrEmptyAudience) {
+	if _, err := e.svc.Approve(ctx, id, ApproveOptions{Revision: 1}); !errors.Is(err, ErrEmptyAudience) {
 		t.Fatalf("err = %v, want ErrEmptyAudience", err)
 	}
 	if n := e.count(t, `SELECT count(*) FROM campaigns WHERE id=$1::uuid AND status='draft' AND approved_at IS NULL`, id); n != 1 {
 		t.Error("campaign must stay a draft")
 	}
-	c, err := e.svc.Approve(ctx, id, ApproveOptions{AllowEmptyAudience: true})
+	c, err := e.svc.Approve(ctx, id, ApproveOptions{Revision: 1, AllowEmptyAudience: true})
 	if err != nil || c.Status != StatusApproved || c.Approval.Approved.Total != 0 || c.Approval.Queued.Total != 0 {
 		t.Errorf("with the flag: %+v, %v", c, err)
 	}
@@ -245,23 +245,23 @@ func TestApprove_EmptyAudience(t *testing.T) {
 func TestApprove_Preconditions(t *testing.T) {
 	e, id := draftEnv(t) // rule, no content
 	ctx := context.Background()
-	if _, err := e.svc.Approve(ctx, id, ApproveOptions{}); !errors.Is(err, ErrNoContent) {
+	if _, err := e.svc.Approve(ctx, id, ApproveOptions{Revision: 1}); !errors.Is(err, ErrNoContent) {
 		t.Errorf("no content: %v", err)
 	}
 	var bare string
 	if err := e.pool.QueryRow(ctx, `INSERT INTO campaigns (brief) VALUES ('x') RETURNING id::text`).Scan(&bare); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.svc.Approve(ctx, bare, ApproveOptions{}); !errors.Is(err, ErrNoSegment) {
+	if _, err := e.svc.Approve(ctx, bare, ApproveOptions{Revision: 1}); !errors.Is(err, ErrNoSegment) {
 		t.Errorf("no rule: %v", err)
 	}
-	if _, err := e.svc.Approve(ctx, "00000000-0000-0000-0000-000000000000", ApproveOptions{}); !errors.Is(err, ErrNotFound) {
+	if _, err := e.svc.Approve(ctx, "00000000-0000-0000-0000-000000000000", ApproveOptions{Revision: 1}); !errors.Is(err, ErrNotFound) {
 		t.Errorf("unknown: %v", err)
 	}
 	if _, err := e.pool.Exec(ctx, `UPDATE campaigns SET status='cancelled' WHERE id=$1::uuid`, id); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.svc.Approve(ctx, id, ApproveOptions{}); !errors.Is(err, ErrInvalidState) {
+	if _, err := e.svc.Approve(ctx, id, ApproveOptions{Revision: 1}); !errors.Is(err, ErrInvalidState) {
 		t.Errorf("cancelled: %v", err)
 	}
 }
@@ -269,7 +269,7 @@ func TestApprove_Preconditions(t *testing.T) {
 func TestApprove_LocksContentAndStream(t *testing.T) {
 	e, id := approvable(t)
 	ctx := context.Background()
-	if _, err := e.svc.Approve(ctx, id, ApproveOptions{}); err != nil {
+	if _, err := e.svc.Approve(ctx, id, ApproveOptions{Revision: 1}); err != nil {
 		t.Fatal(err)
 	}
 	rows := e.count(t, `SELECT count(*) FROM campaign_contents WHERE campaign_id=$1::uuid`, id)
@@ -295,7 +295,7 @@ func TestApprove_RollsBackOnFailure(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := e.svc.Approve(ctx, id, ApproveOptions{}); err == nil {
+	if _, err := e.svc.Approve(ctx, id, ApproveOptions{Revision: 1}); err == nil {
 		t.Fatal("approval must fail when the email insert fails")
 	}
 	if n := e.count(t, `SELECT count(*) FROM messages`); n != 0 {
@@ -303,5 +303,51 @@ func TestApprove_RollsBackOnFailure(t *testing.T) {
 	}
 	if n := e.count(t, `SELECT count(*) FROM campaigns WHERE id=$1::uuid AND status='draft' AND approved_at IS NULL`, id); n != 1 {
 		t.Error("campaign must stay a draft")
+	}
+}
+
+// The human approves the revision they saw. A newer one (a regenerate, a second
+// tab) must not be queued unseen.
+func TestApprove_PinsTheRevisionTheHumanSaw(t *testing.T) {
+	e, id := approvable(t) // revision 1
+	ctx := context.Background()
+	if _, err := e.svc.EditContent(ctx, id, content.Content{SMSBody: "Başka metin", EmailSubject: "s", EmailBody: "b"}); err != nil { // revision 2
+		t.Fatal(err)
+	}
+	if _, err := e.svc.Approve(ctx, id, ApproveOptions{Revision: 1}); !errors.Is(err, ErrContentChanged) {
+		t.Fatalf("approving revision 1 while 2 is current: err = %v, want ErrContentChanged", err)
+	}
+	if n := e.count(t, `SELECT count(*) FROM messages`); n != 0 {
+		t.Errorf("messages = %d, want 0", n)
+	}
+	if n := e.count(t, `SELECT count(*) FROM campaigns WHERE id=$1::uuid AND status='draft'`, id); n != 1 {
+		t.Error("campaign must stay a draft")
+	}
+	c, err := e.svc.Approve(ctx, id, ApproveOptions{Revision: 2})
+	if err != nil || c.Status != StatusApproved {
+		t.Fatalf("approving revision 2: %+v, %v", c, err)
+	}
+	if n := e.count(t, `SELECT count(*) FROM messages WHERE campaign_id=$1::uuid AND rendered_body='Başka metin'`, id); n != 2 {
+		t.Errorf("sms messages with the approved text = %d, want 2", n)
+	}
+}
+
+func TestApprove_RevisionIsRequired(t *testing.T) {
+	e, id := approvable(t)
+	if _, err := e.svc.Approve(context.Background(), id, ApproveOptions{}); !errors.Is(err, ErrRevisionRequired) {
+		t.Fatalf("err = %v, want ErrRevisionRequired", err)
+	}
+	if n := e.count(t, `SELECT count(*) FROM messages`); n != 0 {
+		t.Errorf("messages = %d, want 0", n)
+	}
+}
+
+func TestApprove_RetryNeedsNoRevision(t *testing.T) {
+	e, id := approvable(t)
+	if _, err := e.svc.Approve(context.Background(), id, ApproveOptions{Revision: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if c, err := e.svc.Approve(context.Background(), id, ApproveOptions{}); err != nil || c.Status != StatusApproved {
+		t.Errorf("a retry of a finished approval must return the stored result: %+v, %v", c, err)
 	}
 }

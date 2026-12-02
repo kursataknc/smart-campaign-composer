@@ -24,6 +24,10 @@ var (
 	ErrNoContent     = errors.New("campaign has no content yet")
 	ErrEmptyAudience = errors.New("the audience is empty")
 	ErrBriefInvalid  = errors.New("the brief contains control characters")
+	// ErrRevisionRequired: approval must name the content revision the human saw.
+	ErrRevisionRequired = errors.New("approval must name the content revision")
+	// ErrContentChanged: a newer revision exists than the one being approved.
+	ErrContentChanged = errors.New("the content changed since the revision being approved")
 )
 
 // Deps are the service's collaborators. Model names the model for the

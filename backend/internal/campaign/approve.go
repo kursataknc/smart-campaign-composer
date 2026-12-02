@@ -15,6 +15,10 @@ import (
 
 // ApproveOptions are the marketer's explicit acknowledgements.
 type ApproveOptions struct {
+	// Revision is the content revision the marketer saw. It must be the current
+	// one, so a regenerate or edit made meanwhile is never queued unseen. A retry
+	// of an approval that already happened does not need it.
+	Revision int
 	// AllowEmptyAudience lets a campaign be approved when nobody is reachable.
 	AllowEmptyAudience bool
 }
@@ -64,6 +68,12 @@ func (s *Service) Approve(ctx context.Context, id string, o ApproveOptions) (Cam
 	}
 	if cv == nil {
 		return Campaign{}, ErrNoContent
+	}
+	if o.Revision <= 0 {
+		return Campaign{}, ErrRevisionRequired
+	}
+	if o.Revision != cv.Revision {
+		return Campaign{}, ErrContentChanged
 	}
 	validated, err := content.Validate(
 		content.Content{SMSBody: cv.SMSBody, EmailSubject: cv.EmailSubject, EmailBody: cv.EmailBody},

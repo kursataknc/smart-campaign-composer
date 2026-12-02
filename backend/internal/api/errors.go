@@ -24,6 +24,8 @@ var messages = map[string]string{
 	"invalid_state":          "The campaign is not in a state that allows this.",
 	"segment_missing":        "The campaign has no audience yet.",
 	"content_missing":        "The campaign has no content yet.",
+	"revision_required":      "Approval must name the content revision you reviewed.",
+	"content_changed":        "The content changed after the revision you reviewed. Review the current content and approve again.",
 	"empty_audience":         "Nobody can receive this campaign. Approve again with allow_empty_audience to confirm.",
 	"content_invalid":        "The content is not valid (empty, unknown {{variable}} or forbidden characters).",
 	"content_over_limit":     "The content is over a length limit (SMS 160, email subject 80 characters, measured with the longest first name).",
@@ -56,6 +58,10 @@ func problem(err error) (int, string) {
 		return http.StatusConflict, "segment_missing"
 	case errors.Is(err, campaign.ErrNoContent):
 		return http.StatusConflict, "content_missing"
+	case errors.Is(err, campaign.ErrRevisionRequired):
+		return http.StatusBadRequest, "revision_required"
+	case errors.Is(err, campaign.ErrContentChanged):
+		return http.StatusConflict, "content_changed"
 	case errors.Is(err, campaign.ErrEmptyAudience):
 		return http.StatusConflict, "empty_audience"
 	case errors.Is(err, llm.ErrRefused):

@@ -35,9 +35,9 @@ With the stack up (`docker compose up --build`, mock LLM by default):
 ID=$(curl -s -XPOST localhost:8080/campaigns -H 'Content-Type: application/json' \
   -d '{"brief":"Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul kullanıcılarına %30 indirim hatırlatması gönder."}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["id"])')
 curl -sN -XPOST localhost:8080/campaigns/$ID/content/stream     # SSE: preview..., final
-curl -s  -XPOST localhost:8080/campaigns/$ID/approve            # queues messages; a second call returns the same result
+curl -s  -XPOST localhost:8080/campaigns/$ID/approve -H 'Content-Type: application/json' -d '{"revision":1}'   # queues messages; a retry returns the same result
 ```
-Errors are `{"error":{"code","message"}}`; an empty audience answers `409 empty_audience` unless the body is `{"allow_empty_audience":true}`.
+Errors are `{"error":{"code","message"}}`; an empty audience answers `409 empty_audience` unless the body also has `"allow_empty_audience":true`, and approving a revision that is no longer current answers `409 content_changed`.
 
 ## Not built yet
 Queue worker/dispatcher (rate limit, retry), `/metrics`, dashboard SSE, frontend, authentication.

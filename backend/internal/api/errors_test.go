@@ -23,6 +23,8 @@ func TestProblem_Mapping(t *testing.T) {
 		{campaign.ErrNoSegment, 409, "segment_missing"},
 		{campaign.ErrNoContent, 409, "content_missing"},
 		{campaign.ErrEmptyAudience, 409, "empty_audience"},
+		{campaign.ErrContentChanged, 409, "content_changed"},
+		{campaign.ErrRevisionRequired, 400, "revision_required"},
 		{campaign.ErrBriefInvalid, 400, "brief_invalid"},
 		{llm.ErrBriefEmpty, 400, "brief_empty"},
 		{fmt.Errorf("%w: 2001 runes", llm.ErrBriefTooLong), 400, "brief_too_long"},

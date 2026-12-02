@@ -310,7 +310,7 @@ func TestEditAndApprove(t *testing.T) {
 			t.Errorf("%s: %d %s", name, r.Status, r.Raw)
 		}
 	}
-	a := f.postJSON(t, "/campaigns/"+id+"/approve", `{}`)
+	a := f.postJSON(t, "/campaigns/"+id+"/approve", `{"revision":1}`)
 	if a.Status != 200 || get(a.JSON, "status") != "approved" || get(a.JSON, "approval", "queued", "sms") != 2.0 || get(a.JSON, "approval", "queued", "email") != 1.0 {
 		t.Fatalf("approve: %d %s", a.Status, a.Raw)
 	}
@@ -337,11 +337,11 @@ func TestApprove_EmptyAudienceNeedsFlag(t *testing.T) {
 	if _, err := f.pool.Exec(context.Background(), `UPDATE channel_consents SET status='revoked'`); err != nil {
 		t.Fatal(err)
 	}
-	r := f.postJSON(t, "/campaigns/"+id+"/approve", `{}`)
+	r := f.postJSON(t, "/campaigns/"+id+"/approve", `{"revision":1}`)
 	if r.Status != 409 || get(r.JSON, "error", "code") != "empty_audience" {
 		t.Fatalf("%d %s", r.Status, r.Raw)
 	}
-	r = f.postJSON(t, "/campaigns/"+id+"/approve", `{"allow_empty_audience":true}`)
+	r = f.postJSON(t, "/campaigns/"+id+"/approve", `{"revision":1,"allow_empty_audience":true}`)
 	if r.Status != 200 || get(r.JSON, "status") != "approved" {
 		t.Errorf("with flag: %d %s", r.Status, r.Raw)
 	}
@@ -366,5 +366,28 @@ func TestHealthz(t *testing.T) {
 	h.ServeHTTP(rec, httptest.NewRequest("GET", "/healthz", nil))
 	if rec.Code != 503 || strings.Contains(rec.Body.String(), "secret") || strings.Contains(rec.Body.String(), "postgres://") {
 		t.Errorf("unhealthy: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestApprove_RevisionPinning(t *testing.T) {
+	f := newFixture(t, toolStep(sampleRule))
+	f.seedSample(t)
+	id := get(f.postJSON(t, "/campaigns", briefJSON(sampleBrief)).JSON, "id").(string)
+	put := func(sms string) {
+		f.do(t, "PUT", "/campaigns/"+id+"/content", "application/json", `{"sms_body":"`+sms+`","email_subject":"s","email_body":"b"}`)
+	}
+	put("bir") // revision 1
+	put("iki") // revision 2
+	if r := f.postJSON(t, "/campaigns/"+id+"/approve", `{}`); r.Status != 400 || get(r.JSON, "error", "code") != "revision_required" {
+		t.Errorf("no revision: %d %s", r.Status, r.Raw)
+	}
+	if r := f.postJSON(t, "/campaigns/"+id+"/approve", `{"revision":1}`); r.Status != 409 || get(r.JSON, "error", "code") != "content_changed" {
+		t.Errorf("stale revision: %d %s", r.Status, r.Raw)
+	}
+	if n := f.count(t, `SELECT count(*) FROM messages`); n != 0 {
+		t.Errorf("messages = %d, want 0", n)
+	}
+	if r := f.postJSON(t, "/campaigns/"+id+"/approve", `{"revision":2}`); r.Status != 200 || get(r.JSON, "status") != "approved" {
+		t.Errorf("current revision: %d %s", r.Status, r.Raw)
 	}
 }

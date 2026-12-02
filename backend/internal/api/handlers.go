@@ -122,13 +122,14 @@ func (s *Server) editContent(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) approve(w http.ResponseWriter, r *http.Request) {
 	var in struct {
+		Revision           int  `json:"revision"`
 		AllowEmptyAudience bool `json:"allow_empty_audience"`
 	}
 	if status, code := decodeJSON(w, r, &in, true); code != "" {
 		writeCode(w, status, code, "")
 		return
 	}
-	c, err := s.svc.Approve(r.Context(), r.PathValue("id"), campaign.ApproveOptions{AllowEmptyAudience: in.AllowEmptyAudience})
+	c, err := s.svc.Approve(r.Context(), r.PathValue("id"), campaign.ApproveOptions{Revision: in.Revision, AllowEmptyAudience: in.AllowEmptyAudience})
 	if err != nil {
 		s.fail(w, r, err, "")
 		return
