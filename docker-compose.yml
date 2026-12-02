@@ -53,7 +53,7 @@ services:
       timeout: 3s
       retries: 20
 
-  # Campaign API (Phase 5). LLM_MODE=mock needs no key; set LLM_MODE=anthropic and ANTHROPIC_API_KEY in .env for Claude.
+  # Campaign API (Phase 5) and dispatcher worker (Phase 6). LLM_MODE=mock needs no key; set LLM_MODE=anthropic and ANTHROPIC_API_KEY in .env for Claude.
   server:
     build: ./backend
     command: ["server"]
@@ -68,11 +68,30 @@ services:
       LLM_EFFORT: ${LLM_EFFORT:-medium}
       LLM_TOOL_CHOICE: ${LLM_TOOL_CHOICE:-auto}
       LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-60}
+      # Phase 6 dispatcher. SERVER_ROLE: api | worker | all (default all = API and worker in one process).
+      SERVER_ROLE: ${SERVER_ROLE:-all}
+      MOCK_PROVIDER_URL: ${MOCK_PROVIDER_URL:-http://mockprovider:9090}
+      RATE_LIMIT_PER_SEC: ${RATE_LIMIT_PER_SEC:-100}
+      MAX_ATTEMPTS: ${MAX_ATTEMPTS:-5}
+      WORKERS_PER_CHANNEL: ${WORKERS_PER_CHANNEL:-8}
+      LEASE_SECONDS: ${LEASE_SECONDS:-60}
+      SEND_TIMEOUT_SECONDS: ${SEND_TIMEOUT_SECONDS:-10}
+      BACKOFF_BASE_MS: ${BACKOFF_BASE_MS:-500}
+      BACKOFF_MAX_SECONDS: ${BACKOFF_MAX_SECONDS:-60}
+      IDLE_POLL_MS: ${IDLE_POLL_MS:-200}
+      SHUTDOWN_GRACE_SECONDS: ${SHUTDOWN_GRACE_SECONDS:-15}
+      EVENTS_INTERVAL_MS: ${EVENTS_INTERVAL_MS:-500}
+      JITTER_SEED: ${JITTER_SEED:-0}
+    # `docker compose stop` sends SIGKILL after 10 s by default, which is below
+    # SHUTDOWN_GRACE_SECONDS (15): the clean shutdown path would end in exit 137.
+    stop_grace_period: 20s
     depends_on:
       postgres:
         condition: service_healthy
       seed:
         condition: service_completed_successfully
+      mockprovider:
+        condition: service_healthy
     ports:
       - "127.0.0.1:8080:8080"  # localhost only; no authentication in this build
     healthcheck:
