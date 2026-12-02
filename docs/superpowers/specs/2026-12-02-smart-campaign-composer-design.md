@@ -35,7 +35,7 @@ External dependencies behind interfaces, each with real and fake implementations
 7. Dashboard follows status over SSE; `/metrics` and `/healthz` expose counters and liveness.
 
 ### Segment DSL
-JSON tree of `and`/`or`/`not`, field predicates (`city`, `language`, ...) and relation predicates `exists`/`not_exists` over allowlisted relations (`orders`, `cart_events`) with relative windows (`within_days`). "Added to cart but did not buy in 30 days" is `exists(cart_events, added, within 30d) AND not_exists(orders, within 30d)`; this simplification is documented. Identifiers come from a fixed table; values are only bound parameters. `now()` comes from `clock.Clock`.
+JSON tree of `and`/`or`/`not`, field predicates (`city`, `language`, ...) and relation predicates `exists`/`not_exists` over allowlisted relations (`orders`, `cart_events`) with relative windows (`within_days`). "Added to cart but did not buy in 30 days" is `exists(cart_events, added, within 30d) AND not_exists(orders, within 30d)`; this simplification is documented. Identifiers come from a fixed table; values are only bound parameters. `now()` comes from `clock.Clock`. `within_days = N` is the window `[now - N*24h, now]`, inclusive at both ends (ADR-0004); "did not buy" means no order in that same window, not "no order after the cart event".
 
 ### Retry and delivery
 Exponential backoff with jitter; 429 honors `Retry-After`; 5xx and timeouts retry; 4xx (non-429) fail permanently; max attempts configurable (default 5) then `failed`. Expired leases are reclaimed after a crash. Provider idempotency key = hash(campaign, user, channel), so a retry after an ambiguous timeout cannot double-send at the provider.
