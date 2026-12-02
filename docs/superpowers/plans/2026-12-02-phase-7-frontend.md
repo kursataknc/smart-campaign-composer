@@ -37,6 +37,9 @@
 - **D11 Dev loop:** `npm run dev` proxies `/api` to `http://127.0.0.1:8080` (Vite) so the same relative paths work without nginx.
 - **D12 Browser e2e:** Playwright is **not** added (browser binaries ~300 MB, a second runtime in CI, flaky timing around streams, and the interesting risks here are the parser, state machine and proxy, which are tested directly). Instead: component tests with fake `fetch`/`EventSource`, a real-nginx proxy test, and an API-level smoke through the proxy on the running stack (`make e2e`, not part of `make test`). One real-browser pass is done by hand with the Chrome automation tools for the README screenshots and a short recording. ADR-0008 records the trade-off.
 
+## Owner approval (applied)
+Layout A; G4 option 1; rune = code point. Additions: (1) a non-JSON error body (nginx 413/502/504 HTML) maps to a generic message, tested in Tasks 2-3; nginx `client_max_body_size` is 128k, larger than the backend's 64 KiB (`maxBody = 64<<10`), so oversize bodies get the backend's JSON `body_too_large`. (2) Rune tests include emoji, `İ`, `ş` composed and NFD, from one fixture `backend/testdata/runes.json` that a test-only Go test and the vitest suite both read. (3) A separate LivePanel component test: after a refresh the first event is already `completed`. README lists `max_first_name_runes` as a next step.
+
 ## Contract gaps (owner decides; none is added to the backend silently)
 - **G1 Proxy** - resolved by D1.
 - **G2 No `GET /campaigns`.** Out of scope; last id in `localStorage` (D7). If wanted later: a small separate backend commit `GET /campaigns?limit=` with tests; **not** in this plan.
