@@ -2,7 +2,7 @@
 
 Turns a marketer's natural-language brief into an audience segment plus SMS and email copy using Claude, asks a human to approve, sends through a rate-limited queue to a mock provider, and shows live delivery status.
 
-> Status: Phases 1-6 done (schema, migrations, seed, mock provider, segment DSL and compiler, LLM layer, campaign API with approval into the queue table, queue and dispatcher with rate limit, retry, recovery, `/metrics` and live status over SSE). The frontend is the next phase.
+> Status: Phases 1-7 done (schema, migrations, seed, mock provider, segment DSL and compiler, LLM layer, campaign API with approval into the queue table, queue and dispatcher with rate limit, retry, recovery, `/metrics` and live status over SSE, and the Vue frontend behind an nginx proxy).
 
 ## Architecture (so far)
 - `backend/migrations/`: plain SQL, embedded in the binary and applied by `store.Migrate` (ordered, one transaction per file, advisory-locked).
@@ -19,6 +19,7 @@ Turns a marketer's natural-language brief into an audience segment plus SMS and 
 - `backend/internal/queue`: every SQL statement that moves a message: `Claim` (one `FOR UPDATE SKIP LOCKED` statement under a lease, attempts bumped at claim), `Record` (fenced by status and attempt number, so a worker that lost its lease cannot overwrite the new owner), `Reap` (expired leases back to the queue or `failed`, recorded as ambiguous), `Release`, `Consent`, and `Sweep` (one idempotent statement that completes campaigns with no queued or sending message left, including empty ones). "Now" always comes from `clock.Clock`.
 - `backend/internal/dispatch`: `Limiter` (burst-1 token bucket per channel), `decide` (the retry table), `Dispatcher` (`RunOnce` = claim, consent re-check, token, send, record; `Run` = workers per channel, lease reaper, completion sweep; shutdown waits for in-flight sends). See [ADR-0007](docs/adr/0007-queue-and-dispatch.md).
 - `backend/internal/metrics`: Prometheus text derived from the database (plus limiter wait and stale drops from the local dispatcher). `GET /campaigns/{id}/events` in `internal/api` is the live status SSE.
+- `frontend/`: Vue 3 + Vite + TypeScript + Pinia. `src/flow/machine.ts` is a pure state machine (one `canApprove` decides the Approve button); `src/sse/` is a fetch + ReadableStream SSE parser (the content stream is a POST); `src/stores/live.ts` wraps `EventSource` for the delivery panel; `src/lib/runes.ts` counts Unicode code points like the backend. nginx (`frontend/nginx/`) serves the build and proxies `/api/` to the server with SSE unbuffered, so the browser needs one origin and no CORS. See [ADR-0008](docs/adr/0008-frontend-proxy-and-flow.md).
 - `backend/internal/clock`: `Clock` interface with real and fake implementations; `within_days` windows read `now` from it.
 
 ## Data model
@@ -54,8 +55,33 @@ curl -s  localhost:9090/stats                     # the mock's unique accepted s
 - **Recovery:** a claimed message is leased (`LEASE_SECONDS`); a crashed worker's rows return to the queue and the provider replays the idempotency key instead of sending twice. A campaign with nothing to send completes within a second; a campaign in which every recipient was skipped says so (`all_recipients_skipped`).
 - **Known limits:** one dispatcher process (the rate limiter is in-process, two workers would each allow 100/s); delivery to the provider is exactly-once only through its idempotency key; a message that fails after an ambiguous attempt may have been delivered (`last_error` starts `ambiguous:`).
 
+## Frontend (Phase 7)
+`make up` (or `docker compose up --build`) then open http://localhost:8081 (`FRONTEND_PORT`). The default `LLM_MODE=mock` needs no key and shows a "Demo mode" badge. Flow: describe the campaign (English or Turkish) -> audience (size, per-channel reach, rule summary and raw rule) -> content streams in -> edit and approve -> live delivery. A page can be reopened at `/c/<id>`; the last campaign id is remembered in this browser.
+```sh
+cd frontend && npm install && npm run dev   # dev server on :5173, proxies /api to 127.0.0.1:8080 (docker compose up server)
+make test-frontend                           # vitest: parser, runes, error mapping, stores, every screen state (no key, no network)
+make test-proxy                              # builds the real nginx image behind a fake slow SSE upstream
+make e2e                                     # the whole flow through the proxy with curl (stack must be up)
+```
+Screens (dark theme shown; light follows the OS):
+
+| Brief | Audience |
+|---|---|
+| ![brief](docs/screenshots/01-brief.png) | ![audience](docs/screenshots/02-audience.png) |
+| **Review and approve** | **Over the limit (counter, variable warning)** |
+| ![review](docs/screenshots/03-review.png) | ![over limit](docs/screenshots/05-over-limit.png) |
+
+![delivery](docs/screenshots/04-delivery-completed.png)
+
+A short recording of the whole flow: [docs/screenshots/demo.mp4](docs/screenshots/demo.mp4).
+
+- **Characters** are Unicode code points (`Array.from`), the same as the backend's rune count: `😀` is 1, `İ` and composed `ş` are 1, their decomposed forms (NFD) are 2. A shared fixture (`backend/testdata/runes.json`) is read by a Go test and by vitest. SMS <= 160 and subject <= 80, measured after `{{first_name}}` is filled in; the counter counts it as 10 (its fallback), the server has the last word and its message is shown inline.
+- **Safety:** no `v-html` anywhere (a test scans the source), CSP `default-src 'self'`, Approve only ever sends the stored revision, a stale revision shows "content changed" with Reload.
+- **Known limits** (details in ADR-0008): no campaign list (only the last id is remembered), a refresh during content streaming loses the stream, the first-name length is estimated, no authentication.
+- **Next step:** expose `max_first_name_runes` (the longest first name in the audience) in the segment response so the counter can be exact instead of an estimate.
+
 ## Not built yet
-Frontend, authentication.
+Authentication, a campaign list.
 
 ## LLM configuration
 `LLM_MODE` (`mock` default | `anthropic`), `ANTHROPIC_API_KEY` (only read from the environment), `LLM_MODEL` (`claude-sonnet-5-5`), `LLM_MAX_TOKENS` (8192), `LLM_EFFORT` (`medium`), `LLM_TOOL_CHOICE` (`auto` | `forced`), `LLM_TIMEOUT_SECONDS` (60). There is no temperature setting; see ADR-0005. Manual real-API check: `ANTHROPIC_API_KEY=... go test -tags live -run Live -v ./internal/llm` from `backend/`.
@@ -63,8 +89,8 @@ Frontend, authentication.
 ## Quick start (target)
 ```sh
 cp .env.example .env     # leave ANTHROPIC_API_KEY empty to use the mock LLM
-docker compose up --build
-make test            # backend tests use a throwaway Postgres (compose profile `test`)
+docker compose up --build        # UI on http://localhost:8081, API on 127.0.0.1:8080
+make test            # scripts, backend (throwaway Postgres, compose profile `test`) and frontend tests
 make seed            # reseed the dev database
 ```
 
