@@ -4,7 +4,7 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-# Builds every cmd/* binary (seed, mockprovider; server arrives in a later phase).
+# Builds every cmd/* binary (seed, mockprovider, server).
 RUN CGO_ENABLED=0 go build -trimpath -o /out/ ./cmd/...
 
 FROM alpine:3.22

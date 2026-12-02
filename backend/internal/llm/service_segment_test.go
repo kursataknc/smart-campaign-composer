@@ -309,3 +309,13 @@ func TestSegment_RecorderFailureFailsTheCall(t *testing.T) {
 		t.Fatalf("out=%+v err=%v", out, err)
 	}
 }
+
+func TestSegmentSystem_SaysTheInputIsTheRuleItself(t *testing.T) {
+	const want = "The tool input is the rule object itself; do not wrap it in another key"
+	if !strings.Contains(segmentSystem, want) {
+		t.Fatalf("segment system prompt lacks %q", want)
+	}
+	if strings.Contains(segmentSystem, "A node is") {
+		t.Fatal(`the prompt still calls the rule a "node"`)
+	}
+}

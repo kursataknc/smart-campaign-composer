@@ -53,6 +53,34 @@ services:
       timeout: 3s
       retries: 20
 
+  # Campaign API (Phase 5). LLM_MODE=mock needs no key; set LLM_MODE=anthropic and ANTHROPIC_API_KEY in .env for Claude.
+  server:
+    build: ./backend
+    command: ["server"]
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-composer}:${POSTGRES_PASSWORD:-composer}@postgres:5432/${POSTGRES_DB:-composer}?sslmode=disable
+      SERVER_ADDR: ${SERVER_ADDR:-:8080}
+      LLM_MODE: ${LLM_MODE:-mock}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-claude-sonnet-5-5}
+      LLM_MAX_TOKENS: ${LLM_MAX_TOKENS:-8192}
+      LLM_EFFORT: ${LLM_EFFORT:-medium}
+      LLM_TOOL_CHOICE: ${LLM_TOOL_CHOICE:-auto}
+      LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-60}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      seed:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:8080:8080"  # localhost only; no authentication in this build
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null || exit 1"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
   # Throwaway Postgres for `make test-backend`; RAM-backed, only started with --profile test.
   postgres-test:
     image: postgres:17-alpine

@@ -28,7 +28,7 @@ const (
 
 const segmentSystem = `You convert a marketer's campaign brief into an audience segment rule by calling the tool ` + ToolSegment + ` exactly once. Do not answer in text.
 
-The rule is a JSON tree. A node is exactly one of: "and" / "or" (non-empty arrays of nodes), "not" (one node), a condition {"field","op","value"} on the user (city or language), "exists" or "not_exists" (a relation block: {"relation","within_days","where"}) over the user's cart_events or orders in the last within_days days. The tool's input schema lists every allowed field, operator and relation; use nothing else.
+The rule is a JSON tree. A rule object is exactly one of: "and" / "or" (non-empty arrays of rule objects), "not" (one rule object), a condition {"field","op","value"} on the user (city or language), "exists" or "not_exists" (a relation block: {"relation","within_days","where"}) over the user's cart_events or orders in the last within_days days. The tool's input schema lists every allowed field, operator and relation; use nothing else. The tool input is the rule object itself; do not wrap it in another key.
 
 Example: "added to cart but did not buy in the last 30 days" is
 {"and":[{"exists":{"relation":"cart_events","within_days":30,"where":[{"field":"event_type","op":"eq","value":"added"}]}},{"not_exists":{"relation":"orders","within_days":30}}]}
@@ -61,6 +61,9 @@ func briefUser(brief string) string {
 	q, _ := json.Marshal(brief) // a string always marshals
 	return "Brief (JSON string): " + string(q)
 }
+
+// ValidateBrief lets the API refuse a brief before any row is created.
+func ValidateBrief(brief string) error { return checkBrief(brief) }
 
 // checkBrief enforces the brief bounds; it never cuts.
 func checkBrief(brief string) error {

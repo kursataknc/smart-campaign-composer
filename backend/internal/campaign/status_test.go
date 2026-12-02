@@ -1,0 +1,29 @@
+package campaign
+
+import (
+	"errors"
+	"testing"
+)
+
+func TestTransitions_AllPairs(t *testing.T) {
+	all := []Status{StatusDraft, StatusApproved, StatusSending, StatusCompleted, StatusCancelled}
+	allowed := map[[2]Status]bool{
+		{StatusDraft, StatusApproved}:    true,
+		{StatusApproved, StatusSending}:  true,
+		{StatusSending, StatusCompleted}: true,
+	}
+	for _, from := range all {
+		for _, to := range all {
+			err := Transition(from, to)
+			if allowed[[2]Status{from, to}] {
+				if err != nil || !CanTransition(from, to) {
+					t.Errorf("%s -> %s should be allowed, got %v", from, to, err)
+				}
+				continue
+			}
+			if !errors.Is(err, ErrInvalidTransition) || CanTransition(from, to) {
+				t.Errorf("%s -> %s should be refused with ErrInvalidTransition, got %v", from, to, err)
+			}
+		}
+	}
+}
