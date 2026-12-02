@@ -2,6 +2,7 @@
 import { computed, watch } from 'vue'
 import { messageFor } from '../api/errors'
 import AudienceStep from '../components/AudienceStep.vue'
+import ContentStep from '../components/ContentStep.vue'
 import StepCard from '../components/StepCard.vue'
 import { useCampaignStore } from '../stores/campaign'
 
@@ -36,8 +37,11 @@ const failure = computed(() => (store.state.phase === 'failed' ? store.state.cod
       <button type="button" data-test="retry" @click="store.restore(props.id)">Retry</button>
     </div>
     <template v-else-if="campaign">
-      <StepCard :n="2" title="Audience" :state="phase === 'audience' ? 'active' : 'done'">
+      <StepCard :n="2" title="Audience" state="done">
         <AudienceStep :campaign="campaign" />
+      </StepCard>
+      <StepCard :n="3" title="Content" :state="phase === 'approved' ? 'done' : 'active'">
+        <ContentStep />
       </StepCard>
     </template>
   </main>

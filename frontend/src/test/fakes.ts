@@ -43,3 +43,37 @@ export function fakeClient(over: Partial<Client> = {}): FakeClient {
   }
   return { ...base, ...over } as unknown as FakeClient
 }
+
+// A stream the test drives by hand: push events, then end (or fail) it.
+export function channel() {
+  const queue: (StreamEvent | { end: true } | { fail: unknown })[] = []
+  let wake: (() => void) | null = null
+  const nudge = () => {
+    wake?.()
+    wake = null
+  }
+  async function* iter(): AsyncGenerator<StreamEvent> {
+    for (;;) {
+      while (queue.length === 0) await new Promise<void>((r) => (wake = r))
+      const x = queue.shift()!
+      if ('end' in x) return
+      if ('fail' in x) throw x.fail
+      yield x
+    }
+  }
+  return {
+    iter: iter(),
+    push(e: StreamEvent) {
+      queue.push(e)
+      nudge()
+    },
+    end() {
+      queue.push({ end: true })
+      nudge()
+    },
+    fail(e: unknown) {
+      queue.push({ fail: e })
+      nudge()
+    },
+  }
+}
