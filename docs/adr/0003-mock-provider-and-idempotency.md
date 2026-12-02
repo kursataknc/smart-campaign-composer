@@ -15,7 +15,7 @@ The dispatcher (Phase 6) must send through an external SMS/email provider that c
 - **Fault injection is a pure function of `(seed, idempotency key, attempt number)`** with an unambiguous encoding (fixed-width seed and attempt, length-prefixed key). The same retries see the same faults however concurrent requests interleave. Rates come from `MOCK_*` env variables; `Rates.Validate` is the single home of the bounds rule and the config loader calls it.
 - **The mock records an accepted send before a delay fault sleeps.** A client that times out has therefore really caused a send, and its retry with the same key gets the first result (`Idempotent-Replay: true`) instead of a second send. Replays bypass fault injection.
 - **429 and 5xx faults record nothing**; failed attempts only advance the per-key attempt counter. A retry can then succeed, and a failed attempt does not pin a payload. The same key with a different payload after an accepted send is 422.
-- **No lock is held across `Sleep`** so delayed requests never serialize each other. `Sleep` is an injected function; a `clock` package arrives in Phase 6, and because `Sleep` is injected hard rule 2 is not violated in the meantime.
+- **No lock is held across `Sleep`** so delayed requests never serialize each other. `Sleep` is an injected function; the `clock` package arrived earlier than planned, in Phase 3 (ADR-0004), but the mock keeps an injected `Sleep` because it needs to wait, not to read the time.
 - **`Fake` has the same idempotency semantics**, including 422 (`KindPermanent`) for a reused key with a different message, and one contract suite runs against both the fake and the HTTP sender talking to the mock.
 - **`Message.Validate` rejects unusable keys for every Sender:** blank, padded with whitespace, or containing control characters. Otherwise a deterministic failure would surface as a transient one and the fake and the server would disagree about what "the same key" is.
 - The mock exposes `/healthz` and `/stats` (unique accepted sends per channel, replays, injected faults) so Phase 6 tests can assert "exactly N unique sends".
@@ -25,7 +25,7 @@ The dispatcher (Phase 6) must send through an external SMS/email provider that c
 - **Caching failures under the idempotency key:** a retry would replay the 5xx forever and could never succeed.
 - **A global rate limiter in the mock:** the 100 msg/s budget belongs to the dispatcher; the mock's 429s are injected faults.
 - **Mock logic only inside `httptest` helpers:** there would be no real binary to run in compose or to demo.
-- **A `clock` package now:** Phase 6 scope; an injected `Sleep` is enough here.
+- **A `clock` package now:** deferred when this was written (an injected `Sleep` was enough); it was introduced in Phase 3 for segment windows.
 - **Classifying timeouts with `errors.Is(err, context.DeadlineExceeded)`:** cannot tell a client timeout from a caller deadline.
 
 ## Consequences
