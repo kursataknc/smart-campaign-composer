@@ -1,0 +1,20 @@
+{
+  "name": "segment_malformed_json_twice",
+  "kind": "segment",
+  "brief": "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun.",
+  "steps": [
+    {
+      "stop": "tool_use",
+      "tool_input": "{\"and\":[{\"field\":\"city\""
+    },
+    {
+      "stop": "tool_use",
+      "tool_input": "{\"and\": ["
+    }
+  ],
+  "expect": {
+    "outcome": "error",
+    "error_is": "ErrInvalidOutput",
+    "calls": 2
+  }
+}
