@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -46,13 +47,15 @@ type field struct {
 	name  string
 	text  string
 	limit int
+	// multiline allows newline, CR and tab (the email body only).
+	multiline bool
 }
 
 func (c Content) fields() []field {
 	return []field{
-		{"sms_body", c.SMSBody, SMSMaxRunes},
-		{"email_subject", c.EmailSubject, SubjectMaxRunes},
-		{"email_body", c.EmailBody, EmailBodyMaxRunes},
+		{"sms_body", c.SMSBody, SMSMaxRunes, false},
+		{"email_subject", c.EmailSubject, SubjectMaxRunes, false},
+		{"email_body", c.EmailBody, EmailBodyMaxRunes, true},
 	}
 }
 
@@ -65,6 +68,22 @@ func worstValue(name string, w WorstCase) string {
 	return strings.Repeat("x", n)
 }
 
+// badControl reports the first control character in a template. Newline, CR
+// and tab are allowed only where multiline is true (the email body); Unicode
+// line and paragraph separators are never allowed. A subject or SMS with a
+// line break could inject headers or split a message.
+func badControl(text string, multiline bool) (rune, bool) {
+	for _, r := range text {
+		if multiline && (r == '\n' || r == '\r' || r == '\t') {
+			continue
+		}
+		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' {
+			return r, true
+		}
+	}
+	return 0, false
+}
+
 // Validate checks every field: not blank, well-formed with known variables,
 // and within its limit when each variable takes its worst-case length. It
 // reports all problems at once so one repair attempt can fix them together.
@@ -73,6 +92,10 @@ func Validate(c Content, w WorstCase) (Validated, error) {
 	for _, f := range c.fields() {
 		if strings.TrimSpace(f.text) == "" {
 			errs = append(errs, invalid("%s is empty", f.name))
+			continue
+		}
+		if bad, ok := badControl(f.text, f.multiline); ok {
+			errs = append(errs, invalid("%s contains a control or line-separator character (%U), which is not allowed", f.name, bad))
 			continue
 		}
 		out, err := expand(f.text, func(name string) string { return worstValue(name, w) })

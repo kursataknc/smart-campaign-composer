@@ -216,3 +216,26 @@ func TestSanitize(t *testing.T) {
 		}
 	}
 }
+
+func TestValidate_RejectsControlCharsInTemplates(t *testing.T) {
+	w := WorstCase{MaxFirstNameRunes: 5}
+	ok := Content{SMSBody: "Merhaba {{first_name}}", EmailSubject: "Indirim", EmailBody: "Satir 1\nSatir 2\r\n\tSatir 3"}
+	if _, err := Validate(ok, w); err != nil {
+		t.Fatalf("newlines and tabs are fine in the email body: %v", err)
+	}
+	for name, c := range map[string]Content{
+		"subject CRLF":  {SMSBody: "a", EmailSubject: "Indirim\r\nBcc: victim@example.com", EmailBody: "b"},
+		"subject LF":    {SMSBody: "a", EmailSubject: "x\ny", EmailBody: "b"},
+		"sms NUL":       {SMSBody: "a\x00b", EmailSubject: "s", EmailBody: "b"},
+		"sms newline":   {SMSBody: "a\nb", EmailSubject: "s", EmailBody: "b"},
+		"body NUL":      {SMSBody: "a", EmailSubject: "s", EmailBody: "b\x00"},
+		"body escape":   {SMSBody: "a", EmailSubject: "s", EmailBody: "b\x1b[31m"},
+		"subject U2028": {SMSBody: "a", EmailSubject: "x y", EmailBody: "b"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := Validate(c, w); !errors.Is(err, ErrInvalidContent) {
+				t.Fatalf("err = %v, want ErrInvalidContent", err)
+			}
+		})
+	}
+}

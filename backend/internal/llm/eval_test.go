@@ -20,7 +20,7 @@ import (
 
 // minFixtures guards against the eval set silently shrinking (a failed glob or
 // a deleted file would otherwise make the test pass on nothing).
-const minFixtures = 19
+const minFixtures = 20
 
 type fixture struct {
 	Name    string `json:"name"`

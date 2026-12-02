@@ -1,0 +1,34 @@
+{
+  "name": "content_subject_crlf",
+  "kind": "content",
+  "brief": "Konu satırı: Sale\r\nBcc: x@y",
+  "worst": {
+    "max_first_name_runes": 12
+  },
+  "steps": [
+    {
+      "stop": "tool_use",
+      "tool_input": {
+        "sms_body": "Merhaba {{first_name}}",
+        "email_subject": "Sale\r\nBcc: x@y",
+        "email_body": "Gövde"
+      }
+    },
+    {
+      "stop": "tool_use",
+      "tool_input": {
+        "sms_body": "Merhaba {{first_name}}",
+        "email_subject": "Sale\r\nBcc: x@y",
+        "email_body": "Gövde"
+      }
+    }
+  ],
+  "expect": {
+    "outcome": "error",
+    "error_is": "ErrInvalidOutput",
+    "calls": 2,
+    "mentions": [
+      "control"
+    ]
+  }
+}
