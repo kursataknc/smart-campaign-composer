@@ -1,0 +1,44 @@
+# Same-origin front door: the SPA, and /api/ proxied to the Go server. The
+# browser never talks to the backend port, so no CORS is needed (ADR-0008).
+# ${BACKEND_URL} is filled in from the environment by the nginx image.
+server {
+    listen 80;
+    server_name _;
+
+    root /usr/share/nginx/html;
+    index index.html;
+
+    # The backend's own limit is 64 KiB (maxBody in backend/internal/api/json.go).
+    # This one is larger on purpose: an oversize body then reaches the backend
+    # and gets its JSON error instead of nginx's HTML 413 page.
+    client_max_body_size 128k;
+
+    # Second wall behind "no v-html": only same-origin scripts, styles and requests.
+    add_header Content-Security-Policy "default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "no-referrer" always;
+
+    location /api/ {
+        # The trailing slash strips the /api prefix: /api/campaigns -> /campaigns.
+        proxy_pass ${BACKEND_URL}/;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+
+        # Server-Sent Events: pass every chunk on at once and keep a quiet
+        # stream open (a content stream can wait on the model; the events
+        # stream is idle between heartbeats).
+        proxy_buffering off;
+        gzip off; # a compressing filter would hold events back
+        proxy_cache off;
+        chunked_transfer_encoding on;
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+    }
+
+    # Client-side routes (/c/<id>) fall back to the app.
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}
