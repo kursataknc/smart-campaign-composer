@@ -86,6 +86,9 @@ func (s *Service) run(ctx context.Context, campaignID string, req Request, onDel
 	if onRetry != nil {
 		onRetry()
 	}
+	if err := ctx.Err(); err != nil { // the consumer left: do not start another call
+		return "", true, err
+	}
 	repair := repairRequest(req, Prior{ToolInput: raw, Errors: errs})
 	raw, errs, err = s.attempt(ctx, campaignID, repair, onDelta, true, validate)
 	if err != nil {
@@ -106,7 +109,7 @@ func (s *Service) attempt(ctx context.Context, campaignID string, req Request, o
 	if err != nil {
 		rec.Latency = time.Since(start)
 		rec.ValidationErrors = []string{"model call failed: " + err.Error()}
-		if rerr := s.rec.Record(ctx, rec); rerr != nil {
+		if rerr := s.record(ctx, rec); rerr != nil {
 			return "", nil, recordErr(rerr)
 		}
 		if ctx.Err() != nil || errors.Is(err, ErrProvider) || errors.Is(err, ErrConfig) {
@@ -137,7 +140,7 @@ func (s *Service) attempt(ctx context.Context, campaignID string, req Request, o
 		}
 	}
 	rec.ValidationErrors = errs
-	if rerr := s.rec.Record(ctx, rec); rerr != nil {
+	if rerr := s.record(ctx, rec); rerr != nil {
 		return "", nil, recordErr(rerr)
 	}
 	if terminal != nil {
@@ -147,3 +150,9 @@ func (s *Service) attempt(ctx context.Context, campaignID string, req Request, o
 }
 
 func recordErr(err error) error { return fmt.Errorf("llm: audit record failed: %w", err) }
+
+// record writes the audit row even when ctx was cancelled (a client that
+// disconnects mid-stream must not erase the record of a call we paid for).
+func (s *Service) record(ctx context.Context, rec CallRecord) error {
+	return s.rec.Record(context.WithoutCancel(ctx), rec)
+}
