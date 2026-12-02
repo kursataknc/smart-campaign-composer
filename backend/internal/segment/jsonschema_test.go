@@ -69,7 +69,7 @@ func TestJSONSchema_marshals(t *testing.T) {
 
 func TestJSONSchema_enumsComeFromTable(t *testing.T) {
 	doc := schemaDoc(t)
-	node := sub(t, doc, "$defs", "node", "properties")
+	node := sub(t, doc, "$defs", "rule", "properties")
 	if got, want := strs(t, sub(t, node, "field")["enum"]), keysOf(userFields); !reflect.DeepEqual(got, want) {
 		t.Errorf("node field enum = %v, want %v", got, want)
 	}
@@ -107,7 +107,7 @@ func TestJSONSchema_enumsComeFromTable(t *testing.T) {
 func TestJSONSchema_followsTable(t *testing.T) {
 	userFields["zip"] = fieldSpec{Column: "zip", Type: typeString, Ops: opsString}
 	t.Cleanup(func() { delete(userFields, "zip") })
-	got := strs(t, sub(t, schemaDoc(t), "$defs", "node", "properties", "field")["enum"])
+	got := strs(t, sub(t, schemaDoc(t), "$defs", "rule", "properties", "field")["enum"])
 	found := false
 	for _, f := range got {
 		found = found || f == "zip"
@@ -127,7 +127,7 @@ func TestJSONSchema_limitsAreStated(t *testing.T) {
 	if where["maxItems"] != float64(MaxWhere) {
 		t.Errorf("where maxItems = %v, want %d", where["maxItems"], MaxWhere)
 	}
-	and := sub(t, doc, "$defs", "node", "properties", "and")
+	and := sub(t, doc, "$defs", "rule", "properties", "and")
 	if and["minItems"] != float64(1) || and["maxItems"] != float64(MaxNodes) {
 		t.Errorf("and items bounds = %v..%v", and["minItems"], and["maxItems"])
 	}
@@ -159,7 +159,7 @@ func TestJSONSchema_acceptsSampleKeys(t *testing.T) {
 	if err := json.Unmarshal([]byte(sampleRule), &raw); err != nil {
 		t.Fatal(err)
 	}
-	nodeProps := sub(t, doc, "$defs", "node", "properties")
+	nodeProps := sub(t, doc, "$defs", "rule", "properties")
 	relProps := sub(t, doc, "$defs", "relation", "properties")
 	condProps := sub(t, doc, "$defs", "cond", "properties")
 	check := func(where string, obj map[string]any, props map[string]any) {
@@ -189,5 +189,21 @@ func TestJSONSchema_deterministic(t *testing.T) {
 	b, _ := json.Marshal(JSONSchema())
 	if !bytes.Equal(a, b) {
 		t.Fatal("schema bytes differ between calls")
+	}
+}
+
+// A small model read the $defs name "node" as a field and wrapped its answer
+// in {"node": ...} (live, claude-haiku-5-5). The definition is called "rule".
+func TestJSONSchema_definitionIsNamedRule(t *testing.T) {
+	doc := schemaDoc(t)
+	defs := sub(t, doc, "$defs")
+	if _, ok := defs["rule"]; !ok {
+		t.Fatalf("$defs has no %q entry: %v", "rule", defs)
+	}
+	if _, ok := defs["node"]; ok {
+		t.Fatal(`$defs must not contain "node": models read it as a wrapper key`)
+	}
+	if b, _ := json.Marshal(doc); bytes.Contains(b, []byte(`"#/$defs/node"`)) {
+		t.Fatal(`a $ref still points at "#/$defs/node"`)
 	}
 }

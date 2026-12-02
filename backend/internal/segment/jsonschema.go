@@ -8,7 +8,7 @@ import "sort"
 // not the authority: it cannot express the depth and node limits or which
 // operator belongs to which field, so Parse and Validate still decide.
 func JSONSchema() map[string]any {
-	node := map[string]any{"$ref": "#/$defs/node"}
+	node := map[string]any{"$ref": "#/$defs/rule"}
 	items := func(max int) map[string]any {
 		return map[string]any{"type": "array", "minItems": 1, "maxItems": max, "items": node}
 	}
@@ -85,7 +85,7 @@ func JSONSchema() map[string]any {
 	}
 	root["$schema"] = "https://json-schema.org/draft/2020-12/schema"
 	root["$defs"] = map[string]any{
-		"node":     nodeDef,
+		"rule":     nodeDef,
 		"relation": relationDef,
 		"cond":     condDef,
 	}
