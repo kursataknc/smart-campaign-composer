@@ -166,6 +166,19 @@ func (q *Queue) Record(ctx context.Context, c Claimed, r Result) (applied bool, 
 	return true, nil
 }
 
+// Release hands a claimed message back without an attempt: it was never sent.
+// The attempt counter is rolled back so the abandoned claim does not use up
+// one of the message's tries. Fenced like Record; applied is false if the
+// lease was already reaped.
+func (q *Queue) Release(ctx context.Context, c Claimed) (applied bool, err error) {
+	tag, err := q.pool.Exec(ctx, `UPDATE messages SET status = 'queued', locked_until = NULL, attempts = attempts - 1
+		WHERE id = $1 AND status = 'sending' AND attempts = $2`, c.ID, c.Attempts)
+	if err != nil {
+		return false, fmt.Errorf("queue: release: %w", err)
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
 const reapSQL = `
 WITH expired AS (
 	SELECT id, attempts FROM messages

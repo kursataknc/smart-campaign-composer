@@ -347,3 +347,25 @@ func TestClaim_SkipsRowsLockedByAnotherTransaction(t *testing.T) {
 		t.Fatalf("claimed %d, want the 2 unlocked rows", len(got))
 	}
 }
+
+// Release hands a claimed-but-never-sent message back (shutdown while waiting
+// for a rate-limit token): no attempt was made, so none is counted, and no
+// attempt row is written.
+func TestRelease_ReturnsTheMessageWithoutCountingAnAttempt(t *testing.T) {
+	f := newFixture(t)
+	f.campaign(t, provider.ChannelSMS, 1, 1, f.clk.Now())
+	c := claimOne(t, f, time.Minute)
+	ok, err := f.q.Release(context.Background(), c)
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	if got := f.scalar(t, `SELECT status::text||'/'||attempts||'/'||coalesce(locked_until::text,'null') FROM messages`); got != "queued/0/null" {
+		t.Errorf("row = %s, want queued/0/null", got)
+	}
+	if n := f.scalar(t, `SELECT count(*) FROM message_attempts`); n != "0" {
+		t.Errorf("release wrote %s attempt rows", n)
+	}
+	if again, _ := f.q.Release(context.Background(), c); again {
+		t.Error("a second release of the same claim must be a no-op")
+	}
+}
