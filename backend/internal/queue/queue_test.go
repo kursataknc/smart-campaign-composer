@@ -490,3 +490,24 @@ func TestSweep_TwoWorkersFinishingLastRowsCompleteOnce(t *testing.T) {
 		}
 	}
 }
+
+// The attempt number alone does not fence: after the reaper requeues a message
+// nobody has claimed again, the old claim's attempt number still matches. The
+// status check is what drops its late result.
+func TestRecord_ReapedButNotYetReclaimedIsDropped(t *testing.T) {
+	f := newFixture(t)
+	f.campaign(t, provider.ChannelSMS, 1, 1, f.clk.Now())
+	ctx := context.Background()
+	a := claimOne(t, f, 10*time.Second)
+	f.clk.Advance(11 * time.Second)
+	if r, _, err := f.q.Reap(ctx, 5); err != nil || r != 1 {
+		t.Fatal(r, err)
+	}
+	ok, err := f.q.Record(ctx, a, Result{Status: StatusSent, ProviderID: "late", Outcome: "sent"})
+	if err != nil || ok {
+		t.Fatalf("late result on a requeued message: applied=%v err=%v, want dropped", ok, err)
+	}
+	if got := f.scalar(t, `SELECT status::text FROM messages`); got != "queued" {
+		t.Errorf("status = %s, want queued (the message is back in the queue and will be re-sent by key)", got)
+	}
+}
