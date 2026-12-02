@@ -228,6 +228,11 @@ func (s *Service) Get(ctx context.Context, id string) (Campaign, error) {
 		if c.Segment != nil && a.Approved != c.Segment.Shown {
 			a.Warnings = []string{WarningAudienceChanged}
 		}
+		p, err := s.Progress(ctx, id)
+		if err != nil {
+			return Campaign{}, err
+		}
+		a.Warnings = append(a.Warnings, p.Warnings...)
 		c.Approval = a
 	}
 	return c, nil

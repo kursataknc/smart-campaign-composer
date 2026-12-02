@@ -369,3 +369,124 @@ func TestRelease_ReturnsTheMessageWithoutCountingAnAttempt(t *testing.T) {
 		t.Error("a second release of the same claim must be a no-op")
 	}
 }
+
+func (f *fixture) status(t *testing.T, id string) string {
+	t.Helper()
+	return f.scalar(t, `SELECT status::text FROM campaigns WHERE id = $1::uuid`, id)
+}
+
+func TestSweep_CompletesCampaignWithNoMessages(t *testing.T) {
+	f := newFixture(t)
+	var id string
+	if err := f.pool.QueryRow(context.Background(), `INSERT INTO campaigns (brief, status) VALUES ('empty', 'approved') RETURNING id::text`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	done, err := f.q.Sweep(context.Background())
+	if err != nil || len(done) != 1 || done[0] != id {
+		t.Fatalf("sweep = %v, %v", done, err)
+	}
+	if s := f.status(t, id); s != "completed" {
+		t.Errorf("status = %s", s)
+	}
+	if again, _ := f.q.Sweep(context.Background()); len(again) != 0 {
+		t.Errorf("a second sweep completed %v again", again)
+	}
+}
+
+func TestSweep_LeavesCampaignsWithOpenMessages(t *testing.T) {
+	f := newFixture(t)
+	id := f.campaign(t, provider.ChannelSMS, 1, 2, f.clk.Now())
+	if done, _ := f.q.Sweep(context.Background()); len(done) != 0 {
+		t.Fatalf("completed %v with queued messages", done)
+	}
+	got, err := f.q.Claim(context.Background(), provider.ChannelSMS, 2, time.Minute) // both sending
+	if err != nil || len(got) != 2 {
+		t.Fatal(got, err)
+	}
+	if _, err := f.q.Record(context.Background(), got[0], Result{Status: StatusSent, Outcome: "sent"}); err != nil {
+		t.Fatal(err)
+	}
+	if done, _ := f.q.Sweep(context.Background()); len(done) != 0 {
+		t.Fatalf("completed %v while a message is still sending", done)
+	}
+	if _, err := f.q.Record(context.Background(), got[1], Result{Status: StatusFailed, Outcome: "permanent"}); err != nil {
+		t.Fatal(err)
+	}
+	if done, _ := f.q.Sweep(context.Background()); len(done) != 1 || done[0] != id {
+		t.Fatalf("sweep = %v, want the campaign once every message is terminal", done)
+	}
+}
+
+// Approval writes the status and the messages in one transaction. A sweep that
+// runs before that commit must not see an "approved campaign with no messages".
+func TestSweep_UncommittedApprovalIsNotCompleted(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	var id string
+	if err := f.pool.QueryRow(ctx, `INSERT INTO campaigns (brief) VALUES ('draft') RETURNING id::text`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(ctx, `INSERT INTO users (id, first_name, last_name, email, phone, city, created_at) VALUES (1,'A','B','a@example.test','+905550000001','Istanbul',$1)`, f.clk.Now()); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := f.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `INSERT INTO messages (campaign_id, user_id, channel, rendered_body, idempotency_key) VALUES ($1::uuid, 1, 'sms', 'b', 'k-1')`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE campaigns SET status = 'approved' WHERE id = $1::uuid`, id); err != nil {
+		t.Fatal(err)
+	}
+	done, err := f.q.Sweep(ctx) // runs while the approval is open
+	if err != nil || len(done) != 0 {
+		t.Fatalf("sweep during an open approval = %v, %v", done, err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if done, _ := f.q.Sweep(ctx); len(done) != 0 {
+		t.Fatalf("sweep after commit completed %v, but a message is queued", done)
+	}
+	if s := f.status(t, id); s != "approved" {
+		t.Errorf("status = %s, want approved", s)
+	}
+}
+
+func TestSweep_TwoWorkersFinishingLastRowsCompleteOnce(t *testing.T) {
+	ctx := context.Background()
+	for round := 0; round < 30; round++ {
+		f := newFixture(t)
+		id := f.campaign(t, provider.ChannelSMS, 1, 2, f.clk.Now())
+		got, err := f.q.Claim(ctx, provider.ChannelSMS, 2, time.Minute)
+		if err != nil || len(got) != 2 {
+			t.Fatal(got, err)
+		}
+		var wg sync.WaitGroup
+		completed := make(chan int, 2)
+		for _, c := range got {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if _, err := f.q.Record(ctx, c, Result{Status: StatusSent, Outcome: "sent"}); err != nil {
+					t.Error(err)
+				}
+				done, err := f.q.Sweep(ctx) // each worker sweeps right after its own record
+				if err != nil {
+					t.Error(err)
+				}
+				completed <- len(done)
+			}()
+		}
+		wg.Wait()
+		close(completed)
+		if last, _ := f.q.Sweep(ctx); len(last) > 1 {
+			t.Fatal("completed twice")
+		}
+		if s := f.status(t, id); s != "completed" {
+			t.Fatalf("round %d: status = %s, want completed (a per-worker last-row check would leave it sending)", round, s)
+		}
+	}
+}

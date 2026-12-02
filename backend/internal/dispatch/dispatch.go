@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -161,4 +162,77 @@ func (d *Dispatcher) record(detached context.Context, c queue.Claimed, r queue.R
 		d.log.Warn("stale result dropped: the lease was reclaimed", "message", c.ID, "attempt", c.Attempts)
 	}
 	return nil
+}
+
+// Run serves every channel until ctx is cancelled: Workers goroutines per
+// channel on that channel's shared limiter, a lease reaper and a completion
+// sweep. Cancelling ctx stops new claims; sends already in flight finish and
+// are recorded before Run returns (their contexts are detached, see RunOnce).
+// The caller bounds the wait; whatever is still unfinished when the process
+// exits is recovered by the lease reaper of the next process.
+func (d *Dispatcher) Run(ctx context.Context) error {
+	var wg sync.WaitGroup
+	for _, ch := range Channels {
+		for i := 0; i < d.cfg.Workers; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				d.work(ctx, ch)
+			}()
+		}
+	}
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		d.every(ctx, d.cfg.ReapEvery, func() {
+			requeued, failed, err := d.q.Reap(ctx, d.cfg.Policy.MaxAttempts)
+			if err != nil && ctx.Err() == nil {
+				d.log.Error("lease reaper failed", "err", err)
+			}
+			if requeued+failed > 0 {
+				d.log.Warn("reclaimed expired leases", "requeued", requeued, "failed", failed)
+			}
+		})
+	}()
+	go func() {
+		defer wg.Done()
+		d.every(ctx, d.cfg.SweepEvery, func() {
+			done, err := d.q.Sweep(ctx)
+			if err != nil && ctx.Err() == nil {
+				d.log.Error("completion sweep failed", "err", err)
+			}
+			for _, id := range done {
+				d.log.Info("campaign completed", "campaign", id)
+			}
+		})
+	}()
+	wg.Wait()
+	return nil
+}
+
+// work is one worker's loop. It always idles on real time, whatever clock the
+// limiter uses, so a fake clock cannot turn the poll into a busy loop.
+func (d *Dispatcher) work(ctx context.Context, ch provider.Channel) {
+	for ctx.Err() == nil {
+		worked, err := d.RunOnce(ctx, ch)
+		if err != nil && ctx.Err() == nil {
+			d.log.Error("worker step failed", "channel", ch, "err", err)
+		}
+		if !worked || err != nil {
+			_ = RealSleep(ctx, d.cfg.IdlePoll)
+		}
+	}
+}
+
+func (d *Dispatcher) every(ctx context.Context, period time.Duration, f func()) {
+	t := time.NewTicker(period)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			f()
+		}
+	}
 }
