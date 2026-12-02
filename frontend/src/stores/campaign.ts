@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { createClient, type Client } from '../api/client'
 import { ApiError } from '../api/errors'
 import type { ContentFields } from '../api/types'
@@ -28,6 +28,8 @@ function isAbort(e: unknown): boolean {
 // answered by `transition` and `canApprove`.
 export const useCampaignStore = defineStore('campaign', () => {
   const state = ref<FlowState>({ phase: 'empty' })
+  // The campaign the flow is about, whatever phase it is in.
+  const campaign = computed(() => ('campaign' in state.value ? (state.value.campaign ?? null) : null))
   let createAbort: AbortController | null = null
   let streamAbort: AbortController | null = null
 
@@ -145,5 +147,5 @@ export const useCampaignStore = defineStore('campaign', () => {
     dispatch({ type: 'reset' })
   }
 
-  return { state, create, cancelCreate, restore, reload, generate, abortGenerate, save, approve, reset }
+  return { state, campaign, create, cancelCreate, restore, reload, generate, abortGenerate, save, approve, reset }
 })
