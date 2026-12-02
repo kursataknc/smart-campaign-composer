@@ -1,5 +1,5 @@
 # Compatible with GNU Make 3.81 (macOS default): no .ONESHELL, no $(file ...).
-.PHONY: help up down logs test test-scripts test-backend test-frontend seed scrub-sessions
+.PHONY: help up down logs test test-scripts test-backend test-frontend frontend-install seed scrub-sessions
 
 help:
 	@echo "make up              start the full stack (docker compose up --build)"
@@ -29,8 +29,15 @@ test-backend:
 	@docker compose --profile test up -d --wait postgres-test
 	@cd backend && TEST_DATABASE_URL='$(TEST_DATABASE_URL)' go test ./... > ../.test-backend.log 2>&1; s=$$?; tail -40 ../.test-backend.log; exit $$s
 
-test-frontend:
-	@echo "frontend tests: not implemented yet"
+# Installs dependencies only when node_modules is missing or older than the lockfile.
+frontend-install: frontend/node_modules/.package-lock.json
+
+frontend/node_modules/.package-lock.json: frontend/package-lock.json
+	@echo "installing frontend dependencies (npm ci)..."
+	@cd frontend && npm ci --no-audit --no-fund
+
+test-frontend: frontend-install
+	@cd frontend && npm test > ../.test-frontend.log 2>&1; s=$$?; tail -40 ../.test-frontend.log; exit $$s
 
 DEV_DATABASE_URL ?= postgres://composer:composer@127.0.0.1:5432/composer?sslmode=disable
 
