@@ -56,17 +56,24 @@ func toolStep(raw string, deltas ...string) llm.Step {
 
 func newFixture(t *testing.T, steps ...llm.Step) *fixture {
 	t.Helper()
-	pool := testdb.New(t)
 	model := llm.NewFakeModel(steps...)
+	f := newFixtureModel(t, model)
+	f.model = model
+	return f
+}
+
+func newFixtureModel(t *testing.T, m llm.Model) *fixture {
+	t.Helper()
+	pool := testdb.New(t)
 	svc := campaign.NewService(campaign.Deps{
 		Pool: pool, Clock: clock.NewFake(now), Model: "fake-1",
-		LLM: llm.NewService(model, llm.NewPGRecorder(pool), llm.Config{Model: "fake-1"}),
+		LLM: llm.NewService(m, llm.NewPGRecorder(pool), llm.Config{Model: "fake-1"}),
 	})
 	logs := &syncBuf{}
 	h := api.New(svc, pool.Ping, slog.New(slog.NewTextHandler(logs, nil)))
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
-	return &fixture{pool: pool, srv: srv, model: model, logs: logs, svc: svc}
+	return &fixture{pool: pool, srv: srv, logs: logs, svc: svc}
 }
 
 func (f *fixture) addUser(t *testing.T, id int64, first string, sms, email string, cartDays int) {

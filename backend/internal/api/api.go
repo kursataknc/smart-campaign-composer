@@ -27,6 +27,7 @@ func New(svc *campaign.Service, ping func(context.Context) error, log *slog.Logg
 	mux.HandleFunc("POST /campaigns", s.createCampaign)
 	mux.HandleFunc("GET /campaigns/{id}", s.getCampaign)
 	mux.HandleFunc("PUT /campaigns/{id}/content", s.editContent)
+	mux.HandleFunc("POST /campaigns/{id}/content/stream", s.streamContent)
 	mux.HandleFunc("POST /campaigns/{id}/approve", s.approve)
 	return mux
 }

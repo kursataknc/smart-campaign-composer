@@ -45,6 +45,13 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error, campaig
 		s.log.Debug("client went away", "route", r.Pattern)
 		return
 	}
+	s.logProblem(r, err, status, code, campaignID)
+	writeCode(w, status, code, campaignID)
+}
+
+// logProblem logs the class of a failure. Text of model-related errors is never
+// logged; an internal error's text is quoted and cut so it stays one line.
+func (s *Server) logProblem(r *http.Request, err error, status int, code, campaignID string) {
 	attrs := []any{"route", r.Pattern, "status", status, "code", code}
 	if campaignID != "" {
 		attrs = append(attrs, "campaign_id", campaignID)
@@ -57,7 +64,6 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error, campaig
 		level = slog.LevelError
 	}
 	s.log.Log(r.Context(), level, "request failed", attrs...)
-	writeCode(w, status, code, campaignID)
 }
 
 func clip(s string, n int) string {
