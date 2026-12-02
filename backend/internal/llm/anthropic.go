@@ -63,7 +63,10 @@ func NewAnthropicModel(apiKey string, o AnthropicOptions, ro ...option.RequestOp
 	if _, ok := validEfforts[o.Effort]; !ok && o.Effort != "" {
 		return nil, cfgErr("LLM_EFFORT must be one of low, medium, high, xhigh, max")
 	}
-	opts := []option.RequestOption{option.WithAPIKey(apiKey)}
+	// WithMaxRetries(0): the service owns the retry policy (one repair call) and
+	// writes one audit row per call. SDK retries on 429/5xx/timeouts would make
+	// extra, unaudited, billable requests.
+	opts := []option.RequestOption{option.WithAPIKey(apiKey), option.WithMaxRetries(0)}
 	if o.Timeout > 0 {
 		opts = append(opts, option.WithRequestTimeout(o.Timeout))
 	}

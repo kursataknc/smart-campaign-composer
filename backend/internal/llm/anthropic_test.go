@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/anthropics/anthropic-sdk-go/v2/option"
@@ -337,5 +338,28 @@ func TestNewAnthropicModel_ErrorsNeverContainTheKey(t *testing.T) {
 	_, err := NewAnthropicModel(testKey, AnthropicOptions{Model: "", MaxTokens: 10})
 	if err == nil || strings.Contains(err.Error(), testKey) {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// The production constructor must not let the SDK retry behind the service's
+// back: one model call is one HTTP request and one audit row.
+func TestNewAnthropicModel_DoesNotRetryOnServerErrors(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(529)
+		_, _ = w.Write([]byte(`{"type":"error","error":{"type":"overloaded_error","message":"busy"}}`))
+	}))
+	defer srv.Close()
+	m, err := NewAnthropicModel(testKey, AnthropicOptions{Model: "claude-test-1", MaxTokens: 100}, option.WithBaseURL(srv.URL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Call(context.Background(), sampleReq(), nil); err == nil {
+		t.Fatal("want an error")
+	}
+	if n := hits.Load(); n != 1 {
+		t.Fatalf("HTTP requests = %d, want exactly 1", n)
 	}
 }
