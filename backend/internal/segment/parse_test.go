@@ -48,6 +48,7 @@ func TestParse_rejects(t *testing.T) {
 		{"string root", `"x"`},
 		{"null root", `null`},
 		{"number root", `1`},
+		{"object value with arbitrary keys", `{"field":"city","op":"eq","value":{"a":1}}`},
 		{"huge exponent", `{"field":"total","op":"gt","value":1e999}`},
 		{"truncated", `{"and":[`},
 		{"over size", `{"field":"city","op":"eq","value":"` + strings.Repeat("a", MaxInputBytes) + `"}`},
@@ -100,5 +101,26 @@ func TestParse_errorEchoIsBounded(t *testing.T) {
 	}
 	if n := len([]rune(err.Error())); n > 300 {
 		t.Fatalf("error message is %d runes; untrusted input must be echoed in bounded form", n)
+	}
+}
+
+// encoding/json matches struct keys case-insensitively, so without an exact
+// key check "Value" would override "value" and the executed rule would differ
+// from the JSON a human approved.
+func TestParse_rejectsCaseVariantKeys(t *testing.T) {
+	cases := map[string]string{
+		"duplicate by case":   `{"field":"city","op":"eq","value":"a","Value":"b"}`,
+		"AND next to and":     `{"and":[{"field":"city","op":"eq","value":"a"}],"AND":[{"field":"city","op":"eq","value":"b"}]}`,
+		"all caps keys":       `{"Field":"city","OP":"eq","VALUE":"x"}`,
+		"long s folds to s":   `{"exiſts":{"relation":"orders","within_days":3}}`,
+		"within_days variant": `{"exists":{"relation":"orders","within_days":3,"Within_Days":300}}`,
+		"kelvin sign folds":   `{"not_exists":{"relation":"orders","within_days":3,"where":[{"field":"total","op":"gt","value":1,"VALUE":2}]}}`,
+	}
+	for name, in := range cases {
+		t.Run(name, func(t *testing.T) {
+			if _, err := Parse([]byte(in)); !errors.Is(err, ErrInvalidSegment) {
+				t.Fatalf("Parse accepted a case-variant key: err = %v", err)
+			}
+		})
 	}
 }

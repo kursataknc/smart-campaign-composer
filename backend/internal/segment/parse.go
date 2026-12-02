@@ -26,6 +26,12 @@ func Parse(data []byte) (Node, error) {
 	return n, nil
 }
 
+// knownKeys is every JSON key the DSL uses, spelled exactly.
+var knownKeys = map[string]bool{
+	"and": true, "or": true, "not": true, "field": true, "op": true, "value": true,
+	"exists": true, "not_exists": true, "relation": true, "within_days": true, "where": true,
+}
+
 type frame struct {
 	obj       bool
 	expectKey bool
@@ -68,6 +74,12 @@ func walkTokens(data []byte) error {
 			key, ok := tok.(string)
 			if !ok {
 				return invalid("object key expected")
+			}
+			// encoding/json matches struct keys case-insensitively and folds
+			// some Unicode (ſ, K), so "Value" would silently override "value".
+			// Only the exact spellings are allowed.
+			if !knownKeys[key] {
+				return invalid("unknown key %s", echo(key))
 			}
 			if _, dup := top.keys[key]; dup {
 				return invalid("duplicate key %s", echo(key))
