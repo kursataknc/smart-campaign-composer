@@ -91,3 +91,18 @@ func TestMigrate_failureRollsBackAndNamesFile(t *testing.T) {
 		t.Error("table from failed migration must be rolled back")
 	}
 }
+
+func TestMigration0003_CampaignApprovalColumns(t *testing.T) {
+	pool := testdb.New(t)
+	for _, col := range []string{"shown_size", "shown_sms", "shown_email", "approved_sms", "approved_email", "skipped_over_limit"} {
+		var nullable, def *string
+		err := pool.QueryRow(context.Background(), `SELECT is_nullable, column_default FROM information_schema.columns
+			WHERE table_name = 'campaigns' AND column_name = $1`, col).Scan(&nullable, &def)
+		if err != nil {
+			t.Fatalf("column campaigns.%s: %v", col, err)
+		}
+		if col == "skipped_over_limit" && (*nullable != "NO" || def == nil || *def != "0") {
+			t.Errorf("skipped_over_limit must be NOT NULL DEFAULT 0, got nullable=%v default=%v", *nullable, def)
+		}
+	}
+}
