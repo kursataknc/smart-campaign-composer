@@ -171,6 +171,69 @@ describe('stream errors', () => {
   })
 })
 
+describe('counter and the server agree on variables (review I1)', () => {
+  it('a stored text that is valid on the server is not shown as over the limit and can be approved', async () => {
+    // {{first_name}} is 14 characters as typed, but 10 once filled in: this is exactly 160 for the server.
+    const sms = '{{first_name}}' + 'a'.repeat(150)
+    const { w } = await reviewing({ sms_body: sms })
+    expect(w.get('[data-test=sms-count]').text()).toBe('160 / 160')
+    expect(w.get('[data-test=sms-count]').attributes('data-state')).toBe('ok')
+    expect(w.get('[data-test=sms]').attributes('aria-invalid')).toBe('false')
+    expect(w.get('[data-test=approve]').attributes('disabled')).toBeUndefined()
+    w.unmount()
+  })
+
+  it('an edit that is valid after rendering can be saved; one more character is over', async () => {
+    const { w } = await reviewing()
+    await w.get('[data-test=sms]').setValue('{{first_name}}' + 'b'.repeat(150))
+    expect(w.get('[data-test=save]').attributes('disabled')).toBeUndefined()
+    await w.get('[data-test=sms]').setValue('{{first_name}}' + 'b'.repeat(151))
+    expect(w.get('[data-test=sms-count]').text()).toMatch(/161 \/ 160 — 1 over the limit/)
+    expect(w.get('[data-test=save]').attributes('disabled')).toBeDefined()
+    w.unmount()
+  })
+
+  it('the footnote says the counter is an estimate', async () => {
+    const { w } = await reviewing()
+    expect(w.text()).toMatch(/counted as 10 characters/i)
+    w.unmount()
+  })
+})
+
+describe('focus follows the flow (review I2)', () => {
+  it('moves focus to the preview when streaming starts, to the SMS field when the final arrives', async () => {
+    const { w, gate } = await setup()
+    await w.get('[data-test=generate]').trigger('click')
+    await flushPromises()
+    expect(document.activeElement).toBe(w.get('[data-test=draft]').element)
+    gate.push(final())
+    await flushPromises()
+    expect(document.activeElement).toBe(w.get('[data-test=sms]').element)
+    w.unmount()
+  })
+
+  it('returns focus to the Generate button when the stream is cancelled', async () => {
+    const { w } = await setup()
+    await w.get('[data-test=generate]').trigger('click')
+    await w.get('[data-test=cancel-generate]').trigger('click')
+    await flushPromises()
+    expect(document.activeElement).toBe(w.get('[data-test=generate]').element)
+    w.unmount()
+  })
+
+  it('moves focus to the SMS field after Reload brings the fresh content', async () => {
+    const { w, client } = await reviewing({ revision: 3 })
+    client.approve.mockRejectedValueOnce(new ApiError(409, 'content_changed'))
+    await w.get('[data-test=approve]').trigger('click')
+    await flushPromises()
+    client.getCampaign.mockResolvedValueOnce(makeCampaign({ content: makeContent({ revision: 7 }) }))
+    await w.get('[data-test=reload]').trigger('click')
+    await flushPromises()
+    expect(document.activeElement).toBe(w.get('[data-test=sms]').element)
+    w.unmount()
+  })
+})
+
 describe('editing', () => {
   it('counts the SMS in code points and closes Save and Approve at 161', async () => {
     const { w } = await reviewing()

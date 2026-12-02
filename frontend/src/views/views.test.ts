@@ -5,6 +5,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { ApiError } from '../api/errors'
 import App from '../App.vue'
 import { routes } from '../router'
+import { useAnnounceStore } from '../stores/announce'
 import { setClient } from '../stores/campaign'
 import { expectNoA11yViolations } from '../test/axe'
 import { setEventSourceFactory } from '../stores/live'
@@ -69,6 +70,9 @@ describe('home', () => {
     expect(router.currentRoute.value.fullPath).toBe(`/c/${makeCampaign().id}`)
     expect(localStorage.getItem('composer.lastCampaignId')).toBe(makeCampaign().id)
     // the campaign created a moment ago is not fetched a second time
+    expect(document.activeElement?.tagName).toBe('H2')
+    expect(document.activeElement?.textContent).toMatch(/Audience/)
+    expect(useAnnounceStore().message).toMatch(/audience ready: 100 recipients/i)
     expect(w.find('[data-test=total]').exists()).toBe(true)
     w.unmount()
   })

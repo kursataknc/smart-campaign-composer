@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { analyzeTemplate, briefProblem } from './template'
+import { runeCount } from './runes'
+import { analyzeTemplate, briefProblem, estimateRunes, FIRST_NAME_FALLBACK_RUNES } from './template'
 
 describe('analyzeTemplate', () => {
   it('finds distinct known variables in order, trimming spaces like the backend', () => {
@@ -42,5 +43,24 @@ describe('briefProblem', () => {
     expect(briefProblem('a b')).toBe('control')
     expect(briefProblem('a b')).toBe('control')
     expect(briefProblem('Samimi ama kısa olsun. İstanbul’daki')).toBeNull()
+  })
+})
+
+describe('estimateRunes', () => {
+  it('counts a known variable at its fallback length (10), not as typed (14)', () => {
+    expect(estimateRunes('{{first_name}}')).toBe(10)
+    expect(estimateRunes('{{ first_name }}')).toBe(10)
+    expect(estimateRunes('{{first_name}}' + 'a'.repeat(150))).toBe(160)
+    expect(estimateRunes('Hi {{first_name}}, {{first_name}}')).toBe(3 + 10 + 2 + 10)
+  })
+
+  it('counts unknown or malformed markers as typed and plain text in code points', () => {
+    expect(estimateRunes('{{city}}')).toBe(8)
+    expect(estimateRunes('{{first_name')).toBe(12)
+    expect(estimateRunes('😀😀')).toBe(2)
+  })
+
+  it('the fallback length equals the backend fallback word', () => {
+    expect(runeCount('Müşterimiz')).toBe(FIRST_NAME_FALLBACK_RUNES)
   })
 })

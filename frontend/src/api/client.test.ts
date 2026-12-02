@@ -142,6 +142,24 @@ describe('streamContent typing', () => {
     expect(got).toEqual([{ kind: 'error', code: 'bad_event' }])
   })
 
+  it('cancels the response when it stops at a malformed event, so the server stops too', async () => {
+    let cancelled = false
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(new TextEncoder().encode('event: preview\ndata: {not json\n\n'))
+      },
+      cancel() {
+        cancelled = true
+      },
+    })
+    const c = createClient({ fetchImpl: fakeFetch(() => new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } })) })
+    const out: StreamEvent[] = []
+    for await (const e of c.streamContent('abc', new AbortController().signal)) out.push(e)
+    await Promise.resolve()
+    expect(out).toEqual([{ kind: 'error', code: 'bad_event' }])
+    expect(cancelled).toBe(true)
+  })
+
   it('ignores unknown event names', async () => {
     expect(await run('event: whatever\ndata: 1\n\n')).toEqual([])
   })

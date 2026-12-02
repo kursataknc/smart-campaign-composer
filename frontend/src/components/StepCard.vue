@@ -21,7 +21,7 @@ watch(
 // A step that appears because the user just completed the previous one (the
 // delivery step after approval) takes focus when it is created.
 onMounted(() => {
-  if (props.focusOnMount && props.state === 'active') heading.value?.focus()
+  if (props.focusOnMount) heading.value?.focus()
 })
 </script>
 

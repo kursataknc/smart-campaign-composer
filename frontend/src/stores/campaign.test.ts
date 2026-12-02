@@ -240,3 +240,72 @@ describe('storage failures', () => {
     expect(getLastCampaignId()).toBeNull()
   })
 })
+
+describe('requests of another campaign never land (review M1)', () => {
+  it('a slow restore of campaign one cannot replace campaign two', async () => {
+    let releaseOne: (c: ReturnType<typeof makeCampaign>) => void = () => undefined
+    setClient(
+      fakeClient({
+        getCampaign: vi.fn((id: string) => (id === 'one' ? new Promise((r) => (releaseOne = r as never)) : Promise.resolve(makeCampaign({ id: 'two' })))) as never,
+      }),
+    )
+    const s = useCampaignStore()
+    const p1 = s.restore('one')
+    await s.restore('two')
+    releaseOne(makeCampaign({ id: 'one' }))
+    await p1
+    expect(s.campaign?.id).toBe('two')
+  })
+
+  it('a not-found answer for campaign one does not show not-found for campaign two or clear its id', async () => {
+    localStorage.setItem('composer.lastCampaignId', 'two')
+    let failOne: (e: unknown) => void = () => undefined
+    setClient(
+      fakeClient({
+        getCampaign: vi.fn((id: string) => (id === 'one' ? new Promise((_r, rej) => (failOne = rej)) : Promise.resolve(makeCampaign({ id: 'two' })))) as never,
+      }),
+    )
+    const s = useCampaignStore()
+    const p1 = s.restore('one')
+    await s.restore('two')
+    failOne(new ApiError(404, 'not_found'))
+    await p1
+    expect(s.state.phase).toBe('audience')
+    expect(getLastCampaignId()).toBe('two')
+  })
+
+  it('the answer to an approve of campaign A cannot finish the approval of campaign B', async () => {
+    const pending: ((c: ReturnType<typeof makeCampaign>) => void)[] = []
+    const client = fakeClient({
+      createCampaign: vi.fn(async () => makeCampaign({ id: 'A' })) as never,
+      streamContent: vi.fn(() => scripted([final(3)])) as never,
+      approve: vi.fn(() => new Promise((r) => pending.push(r as never))) as never,
+      getCampaign: vi.fn(async (id: string) => makeCampaign({ id, content: makeContent({ revision: 9 }) })) as never,
+    })
+    setClient(client)
+    const s = useCampaignStore()
+    await s.create('b')
+    await s.generate()
+    const pa = s.approve() // A is being approved
+    await s.restore('B') // the user moved to B
+    const pb = s.approve() // and approves B
+    expect(s.state.phase).toBe('approving')
+    pending[0]!(makeCampaign({ id: 'A', status: 'approved' })) // A's answer arrives first
+    await pa
+    expect(s.state.phase).toBe('approving')
+    expect(s.campaign?.id).toBe('B')
+    pending[1]!(makeCampaign({ id: 'B', status: 'approved' }))
+    await pb
+    expect(s.state).toMatchObject({ phase: 'approved', campaign: { id: 'B' } })
+  })
+})
+
+describe('approve failing with invalid_state (review M7)', () => {
+  it('re-reads the campaign instead of leaving a dead Approve (approved in another tab)', async () => {
+    const { s, client } = await reviewed()
+    client.approve.mockRejectedValueOnce(new ApiError(409, 'invalid_state'))
+    client.getCampaign.mockResolvedValueOnce(makeCampaign({ status: 'approved', content: makeContent() }))
+    await s.approve()
+    expect(s.state.phase).toBe('approved')
+  })
+})

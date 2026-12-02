@@ -33,6 +33,11 @@ export const useCampaignStore = defineStore('campaign', () => {
   const state = ref<FlowState>({ phase: 'empty' })
   // The campaign the flow is about, whatever phase it is in.
   const campaign = computed(() => ('campaign' in state.value ? (state.value.campaign ?? null) : null))
+  // Bumped whenever the page moves to another campaign (create, restore, reset).
+  // An answer that arrives for an older epoch belongs to a campaign the user left
+  // and is dropped, so it can never replace or approve the one now on screen.
+  let epoch = 0
+  const freshId = ref<string | null>(null)
   let createAbort: AbortController | null = null
   let streamAbort: AbortController | null = null
 
@@ -43,13 +48,17 @@ export const useCampaignStore = defineStore('campaign', () => {
   async function create(brief: string): Promise<string | null> {
     if (state.value.phase !== 'empty') return null
     dispatch({ type: 'create-start' })
+    const my = ++epoch
     const ac = (createAbort = new AbortController())
     try {
       const c = await api().createCampaign(brief, ac.signal)
+      if (my !== epoch) return null
       dispatch({ type: 'created', campaign: c })
       setLastCampaignId(c.id)
+      freshId.value = c.id
       return c.id
     } catch (e) {
+      if (my !== epoch) return null
       if (isAbort(e)) dispatch({ type: 'reset' })
       else dispatch({ type: 'create-failed', code: codeOf(e) })
       return null
@@ -64,9 +73,13 @@ export const useCampaignStore = defineStore('campaign', () => {
 
   async function restore(id: string): Promise<void> {
     dispatch({ type: 'restore-start' })
+    const my = ++epoch
     try {
-      dispatch({ type: 'restored', campaign: await api().getCampaign(id) })
+      const c = await api().getCampaign(id)
+      if (my !== epoch) return
+      dispatch({ type: 'restored', campaign: c })
     } catch (e) {
+      if (my !== epoch) return
       const status = e instanceof ApiError ? e.status : 0
       if (status === 404) clearLastCampaignId()
       dispatch({ type: 'restore-failed', code: codeOf(e), status })
@@ -79,9 +92,13 @@ export const useCampaignStore = defineStore('campaign', () => {
     if (s.phase !== 'stale' && s.phase !== 'failed') return
     const id = s.campaign?.id
     if (!id) return
+    const my = epoch
     try {
-      dispatch({ type: 'restored', campaign: await api().getCampaign(id) })
+      const c = await api().getCampaign(id)
+      if (my !== epoch) return
+      dispatch({ type: 'restored', campaign: c })
     } catch (e) {
+      if (my !== epoch) return
       dispatch({ type: 'restore-failed', code: codeOf(e), status: e instanceof ApiError ? e.status : 0 })
     }
   }
@@ -124,9 +141,13 @@ export const useCampaignStore = defineStore('campaign', () => {
     const s = state.value
     if (s.phase !== 'review') return
     dispatch({ type: 'save-start' })
+    const my = epoch
     try {
-      dispatch({ type: 'saved', content: await api().editContent(s.campaign.id, fields) })
+      const c = await api().editContent(s.campaign.id, fields)
+      if (my !== epoch) return
+      dispatch({ type: 'saved', content: c })
     } catch (e) {
+      if (my !== epoch) return
       dispatch({ type: 'save-failed', code: codeOf(e) })
     }
   }
@@ -138,17 +159,27 @@ export const useCampaignStore = defineStore('campaign', () => {
     const s = state.value
     if (s.phase !== 'review' || !canApprove(s).ok) return
     dispatch({ type: 'approve-start' })
+    const my = epoch
     try {
-      dispatch({ type: 'approved', campaign: await api().approve(s.campaign.id, s.content.revision) })
+      const c = await api().approve(s.campaign.id, s.content.revision)
+      if (my !== epoch) return
+      dispatch({ type: 'approved', campaign: c })
     } catch (e) {
+      if (my !== epoch) return
+      if (e instanceof ApiError && e.code === 'invalid_state') {
+        // Not a draft any more (approved in another tab): show what it is now.
+        await restore(s.campaign.id)
+        return
+      }
       dispatch({ type: 'approve-failed', code: codeOf(e) })
     }
   }
 
   function reset(): void {
+    epoch++
     abortGenerate()
     dispatch({ type: 'reset' })
   }
 
-  return { state, campaign, create, cancelCreate, restore, reload, generate, abortGenerate, save, approve, reset }
+  return { state, campaign, freshId, create, cancelCreate, restore, reload, generate, abortGenerate, save, approve, reset }
 })

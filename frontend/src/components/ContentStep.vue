@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
 import { messageFor } from '../api/errors'
-import { analyzeTemplate } from '../lib/template'
-import { checkLimit, LIMITS } from '../lib/runes'
+import { analyzeTemplate, checkEstimate } from '../lib/template'
+import { LIMITS } from '../lib/runes'
 import { useAnnounceStore } from '../stores/announce'
 import { useCampaignStore } from '../stores/campaign'
 import ApproveBar from './ApproveBar.vue'
@@ -42,7 +42,7 @@ watch(
   { immediate: true },
 )
 const dirty = computed(() => !!content.value && (sms.value !== content.value.sms_body || subject.value !== content.value.email_subject || body.value !== content.value.email_body))
-const overLimit = computed(() => !checkLimit(sms.value, LIMITS.sms).ok || !checkLimit(subject.value, LIMITS.subject).ok || !checkLimit(body.value, LIMITS.emailBody).ok)
+const overLimit = computed(() => !checkEstimate(sms.value, LIMITS.sms).ok || !checkEstimate(subject.value, LIMITS.subject).ok || !checkEstimate(body.value, LIMITS.emailBody).ok)
 
 function varWarnings(text: string): string[] {
   const r = analyzeTemplate(text)
@@ -55,6 +55,9 @@ const subjectWarn = computed(() => varWarnings(subject.value))
 const bodyWarn = computed(() => varWarnings(body.value))
 
 const alertBox = ref<HTMLElement | null>(null)
+const draftBox = ref<HTMLElement | null>(null)
+const smsEl = ref<HTMLTextAreaElement | null>(null)
+const generateBtn = ref<HTMLButtonElement | null>(null)
 const staleBox = ref<HTMLElement | null>(null)
 watch(streamError, async (e) => {
   if (e) {
@@ -67,7 +70,19 @@ watch(phase, async (p, before) => {
     await nextTick()
     staleBox.value?.focus()
   }
-  if (p === 'streaming') announce.say('Generating the content.')
+  if (p === 'streaming') {
+    announce.say('Generating the content.')
+    await nextTick()
+    draftBox.value?.focus()
+  }
+  if (p === 'review' && (before === 'streaming' || before === 'stale')) {
+    await nextTick()
+    smsEl.value?.focus()
+  }
+  if (p === 'audience' && before === 'streaming' && !streamError.value) {
+    await nextTick()
+    generateBtn.value?.focus() // the stream was cancelled: back to where it started
+  }
   if (p === 'review' && before === 'streaming') announce.say('The content is ready for review.')
   if (p === 'approved' && before === 'approving') announce.say('The campaign was approved.')
 })
@@ -87,13 +102,13 @@ function save() {
       <div v-if="streamError" ref="alertBox" class="notice error" role="alert" tabindex="-1">{{ messageFor(streamError) }}</div>
       <p v-else class="muted">The AI writes an SMS and an email for this audience. Nothing is sent until you approve.</p>
       <div class="row">
-        <button class="primary" type="button" data-test="generate" @click="store.generate()">{{ streamError ? 'Try again' : 'Generate content' }}</button>
+        <button ref="generateBtn" class="primary" type="button" data-test="generate" @click="store.generate()">{{ streamError ? 'Try again' : 'Generate content' }}</button>
       </div>
     </template>
 
     <!-- Streaming: previews only -->
     <template v-else-if="phase === 'streaming'">
-      <div data-test="draft" aria-busy="true">
+      <div ref="draftBox" data-test="draft" aria-busy="true" tabindex="-1" aria-label="Content preview">
         <p v-if="retrying" class="notice warn" data-test="retrying" role="status">The AI is correcting its answer…</p>
         <p class="muted">Preview (not final yet)</p>
         <h3>SMS</h3>
@@ -119,21 +134,21 @@ function save() {
       </div>
       <form novalidate @submit.prevent="save">
         <label :for="`${uid}-sms`">SMS</label>
-        <textarea :id="`${uid}-sms`" v-model="sms" data-test="sms" :disabled="locked" :aria-describedby="`${uid}-sms-count ${uid}-sms-vars`" :aria-invalid="!checkLimit(sms, LIMITS.sms).ok" />
+        <textarea :id="`${uid}-sms`" ref="smsEl" v-model="sms" data-test="sms" :disabled="locked" :aria-describedby="`${uid}-sms-count ${uid}-sms-vars`" :aria-invalid="!checkEstimate(sms, LIMITS.sms).ok" />
         <p class="muted"><Counter :id="`${uid}-sms-count`" data-test="sms-count" :text="sms" :limit="LIMITS.sms" /></p>
         <p :id="`${uid}-sms-vars`" data-test="sms-vars" :class="{ 'notice warn': smsWarn.length }">{{ smsWarn.join(' ') }}</p>
 
         <label :for="`${uid}-subject`">Email subject</label>
-        <input :id="`${uid}-subject`" v-model="subject" type="text" data-test="subject" :disabled="locked" :aria-describedby="`${uid}-subject-count ${uid}-subject-vars`" :aria-invalid="!checkLimit(subject, LIMITS.subject).ok" />
+        <input :id="`${uid}-subject`" v-model="subject" type="text" data-test="subject" :disabled="locked" :aria-describedby="`${uid}-subject-count ${uid}-subject-vars`" :aria-invalid="!checkEstimate(subject, LIMITS.subject).ok" />
         <p class="muted"><Counter :id="`${uid}-subject-count`" data-test="subject-count" :text="subject" :limit="LIMITS.subject" /></p>
         <p :id="`${uid}-subject-vars`" data-test="subject-vars" :class="{ 'notice warn': subjectWarn.length }">{{ subjectWarn.join(' ') }}</p>
 
         <label :for="`${uid}-body`">Email body</label>
-        <textarea :id="`${uid}-body`" v-model="body" data-test="body" :disabled="locked" :aria-describedby="`${uid}-body-count ${uid}-body-vars`" :aria-invalid="!checkLimit(body, LIMITS.emailBody).ok" />
+        <textarea :id="`${uid}-body`" v-model="body" data-test="body" :disabled="locked" :aria-describedby="`${uid}-body-count ${uid}-body-vars`" :aria-invalid="!checkEstimate(body, LIMITS.emailBody).ok" />
         <p class="muted"><Counter :id="`${uid}-body-count`" data-test="body-count" :text="body" :limit="LIMITS.emailBody" /></p>
         <p :id="`${uid}-body-vars`" data-test="body-vars" :class="{ 'notice warn': bodyWarn.length }">{{ bodyWarn.join(' ') }}</p>
 
-        <p class="muted">Limits count characters (Unicode code points) after <code>{{ firstNameTag }}</code> is filled in; the server checks with the longest first name in your audience.</p>
+        <p class="muted">Limits count characters (Unicode code points). <code>{{ firstNameTag }}</code> is counted as 10 characters (its fallback value); the server checks with the longest first name in your audience and may still refuse the text.</p>
         <div v-if="editError" class="notice error" role="alert" data-test="edit-error">{{ messageFor(editError) }}</div>
         <div class="row">
           <button type="submit" data-test="save" :disabled="locked || !dirty || overLimit">{{ phase === 'saving' ? 'Saving…' : 'Save changes' }}</button>

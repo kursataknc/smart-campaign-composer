@@ -122,6 +122,13 @@ describe('transition: restore', () => {
     expect(run({ phase: 'loading' }, { type: 'restore-failed', code: 'network', status: 0 })).toMatchObject({ phase: 'failed', code: 'network' })
   })
 
+  it('a restored campaign is ignored unless a load is pending (or a stale/failed page reloads)', () => {
+    const other = makeCampaign({ id: 'other' })
+    expect(run(audience, { type: 'restored', campaign: other })).toEqual(audience)
+    expect(run(review(), { type: 'restored', campaign: other }).phase).toBe('review')
+    expect(run(streaming(), { type: 'restored', campaign: other }).phase).toBe('streaming')
+  })
+
   it('create success, failure and reset', () => {
     expect(run({ phase: 'empty' }, { type: 'create-start' }).phase).toBe('creating')
     expect(run({ phase: 'creating' }, { type: 'created', campaign })).toEqual({ phase: 'audience', campaign })

@@ -5,10 +5,20 @@ import AudienceStep from '../components/AudienceStep.vue'
 import ContentStep from '../components/ContentStep.vue'
 import LivePanel from '../components/LivePanel.vue'
 import StepCard from '../components/StepCard.vue'
+import { useAnnounceStore } from '../stores/announce'
 import { useCampaignStore } from '../stores/campaign'
 
 const props = defineProps<{ id: string }>()
 const store = useCampaignStore()
+const announce = useAnnounceStore()
+
+// Arriving from a brief that was just submitted: say what happened and move
+// focus to the audience, otherwise focus falls to <body> after the swap.
+const fresh = store.freshId === props.id && store.state.phase === 'audience'
+if (fresh) {
+  store.freshId = null
+  announce.say(`Audience ready: ${store.campaign?.segment?.audience.total ?? 0} recipients.`)
+}
 
 // The URL is the source of truth. A campaign that was just created is already
 // in the store, so it is not fetched again.
@@ -48,7 +58,7 @@ const failure = computed(() => (store.state.phase === 'failed' ? store.state.cod
       <StepCard :n="1" title="Brief" state="done" data-test="brief-card">
         <blockquote class="brief" data-test="brief">{{ campaign.brief }}</blockquote>
       </StepCard>
-      <StepCard :n="2" title="Audience" state="done">
+      <StepCard :n="2" title="Audience" state="done" :focus-on-mount="fresh">
         <AudienceStep :campaign="campaign" />
       </StepCard>
       <StepCard :n="3" title="Content" :state="phase === 'approved' ? 'done' : 'active'">

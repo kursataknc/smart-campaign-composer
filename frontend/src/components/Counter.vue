@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { checkLimit } from '../lib/runes'
+import { checkEstimate } from '../lib/template'
 
-// "N / limit" in code points. It never cuts the text; over the limit it says by
+// "N / limit" in code points, with {{first_name}} counted at its fallback length (see lib/template.ts). It never cuts the text; over the limit it says by
 // how much, in words, so the state does not depend on colour.
 const props = defineProps<{ text: string; limit: number }>()
-const r = computed(() => checkLimit(props.text, props.limit))
+const r = computed(() => checkEstimate(props.text, props.limit))
 </script>
 
 <template>

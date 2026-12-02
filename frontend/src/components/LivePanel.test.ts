@@ -44,6 +44,13 @@ describe('LivePanel', () => {
     w.unmount()
   })
 
+  it('before the first snapshot the total counts messages (sms + email), not people (review M5)', async () => {
+    const { w } = await setup(approved({ audience: { sms: 60, email: 70, total: 100 }, queued: { sms: 60, email: 70, total: 100 } }))
+    expect(w.get('[data-test=progress-text]').text()).toMatch(/0 of 130 messages/)
+    expect(w.get('[role=progressbar]').attributes('aria-valuemax')).toBe('130')
+    w.unmount()
+  })
+
   it('updates the per-channel counts and the progress bar from snapshots', async () => {
     const { w, src } = await setup()
     src.emit('status', snapshot())

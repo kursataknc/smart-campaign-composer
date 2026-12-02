@@ -16,7 +16,7 @@ const snap = computed(() => live.snapshot)
 const zero: Counts = { queued: 0, sending: 0, sent: 0, failed: 0, skipped: 0 }
 const sms = computed(() => snap.value?.sms ?? zero)
 const email = computed(() => snap.value?.email ?? zero)
-const total = computed(() => snap.value?.total ?? approval.value?.queued.total ?? 0)
+const total = computed(() => snap.value?.total ?? (approval.value ? approval.value.queued.sms + approval.value.queued.email : 0))
 const done = computed(() => sms.value.sent + sms.value.failed + sms.value.skipped + email.value.sent + email.value.failed + email.value.skipped)
 const failed = computed(() => sms.value.failed + email.value.failed)
 const percent = computed(() => (total.value > 0 ? Math.min(100, Math.round((done.value / total.value) * 100)) : 0))

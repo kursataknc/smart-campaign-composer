@@ -105,12 +105,40 @@ describe('live store', () => {
     expect(second.closed).toBe(true)
   })
 
-  it('events of a replaced source are ignored', () => {
+  it('events of a replaced source are ignored even if the old source still delivers them', () => {
     const live = useLiveStore()
     live.connect('one')
     const old = src()
     live.connect('two')
+    old.closed = false // a source that misbehaves and keeps delivering after close()
     old.emit('status', snapshot())
     expect(live.snapshot).toBeNull()
+  })
+
+  it('a reconcile answer for a replaced source does not change the phase of the new one', async () => {
+    let answer: (c: ReturnType<typeof makeCampaign>) => void = () => undefined
+    setClient(fakeClient({ getCampaign: vi.fn(() => new Promise((r) => (answer = r as never))) as never }))
+    const live = useLiveStore()
+    live.connect('a')
+    src().fail(2) // the reconcile GET for A is now pending
+    live.connect('b')
+    expect(live.phase).toBe('connecting')
+    answer(makeCampaign({ status: 'sending' }))
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(live.phase).toBe('connecting')
+  })
+
+  it('Retry keeps the last numbers instead of zeroing them (review M4)', async () => {
+    setClient(fakeClient({ getCampaign: vi.fn(async () => makeCampaign({ status: 'sending' })) as never }))
+    const live = useLiveStore()
+    live.connect('abc')
+    src().emit('status', snapshot())
+    src().fail(2)
+    await vi.waitFor(() => expect(live.phase).toBe('lost'))
+    live.retry()
+    expect(live.snapshot?.sms.sent).toBe(10)
+    live.connect('other')
+    expect(live.snapshot).toBeNull() // another campaign never shows the old numbers
   })
 })

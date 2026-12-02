@@ -63,8 +63,10 @@ export const useLiveStore = defineStore('live', () => {
 
   function connect(campaignId: string): void {
     close()
+    // The same campaign keeps its last numbers while it reconnects (a Retry must
+    // not send the bar backwards); another campaign never shows them.
+    if (id !== campaignId) snapshot.value = null
     id = campaignId
-    snapshot.value = null
     phase.value = 'connecting'
     const es = factory(`/api/campaigns/${encodeURIComponent(campaignId)}/events`)
     current.value = es

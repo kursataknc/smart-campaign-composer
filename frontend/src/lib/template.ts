@@ -1,4 +1,4 @@
-import { LIMITS, runeCount } from './runes'
+import { LIMITS, runeCount, type LimitCheck } from './runes'
 
 // Mirrors backend/internal/content/vars.go: {{ name }} with surrounding spaces
 // trimmed, one known variable, and errors for an unknown name, an unclosed
@@ -53,4 +53,22 @@ export function briefProblem(s: string): BriefProblem | null {
     if (c < 0x20 || (c >= 0x7f && c < 0xa0) || c === 0x2028 || c === 0x2029) return 'control'
   }
   return null
+}
+
+// The backend fills {{first_name}} with the recipient's name, or with this
+// fallback when it is blank (content/vars.go: "Müşterimiz"), and measures the
+// result. It cannot know the longest name in the audience, so the counter uses
+// the fallback length: a lower bound of what the server counts. Text that is
+// over the limit even then is refused by the server too; text that the counter
+// accepts can still be refused for a longer name (the server says so).
+export const FIRST_NAME_FALLBACK_RUNES = 10
+
+export function estimateRunes(s: string): number {
+  return runeCount(s.replace(/\{\{\s*first_name\s*\}\}/g, 'x'.repeat(FIRST_NAME_FALLBACK_RUNES)))
+}
+
+export function checkEstimate(text: string, limit: number): LimitCheck {
+  const count = estimateRunes(text)
+  const over = Math.max(0, count - limit)
+  return { count, over, ok: over === 0 }
 }
