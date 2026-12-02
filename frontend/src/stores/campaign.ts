@@ -11,6 +11,9 @@ let client: Client | undefined
 export function setClient(c: Client | undefined): void {
   client = c
 }
+export function apiClient(): Client {
+  return api()
+}
 function api(): Client {
   return (client ??= createClient())
 }

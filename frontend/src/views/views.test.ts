@@ -7,7 +7,8 @@ import App from '../App.vue'
 import { routes } from '../router'
 import { setClient } from '../stores/campaign'
 import { expectNoA11yViolations } from '../test/axe'
-import { fakeClient, makeCampaign } from '../test/fakes'
+import { setEventSourceFactory } from '../stores/live'
+import { FakeEventSource, channel, fakeClient, makeCampaign, makeContent, snapshot } from '../test/fakes'
 
 async function boot(path: string) {
   const pinia = createPinia()
@@ -122,6 +123,81 @@ describe('campaign view', () => {
     await router.push('/c/two')
     await flushPromises()
     expect(w.text()).toContain('brief of two')
+    w.unmount()
+  })
+})
+
+const approvedCampaign = (status: 'approved' | 'completed' = 'approved') =>
+  makeCampaign({
+    status,
+    content: makeContent(),
+    approval: { approved_at: '2026-12-02T10:00:00Z', audience: { sms: 40, email: 60, total: 100 }, queued: { sms: 40, email: 60, total: 100 }, skipped_over_limit: 0, warnings: [] },
+  })
+
+describe('page refresh on an approved campaign', () => {
+  beforeEach(() => {
+    FakeEventSource.reset()
+    setEventSourceFactory((u) => new FakeEventSource(u) as never)
+  })
+
+  it('shows the delivery panel and opens exactly one stream', async () => {
+    setClient(fakeClient({ getCampaign: vi.fn(async () => approvedCampaign()) as never }))
+    const { w } = await boot('/c/xyz')
+    expect(w.find('[data-test=status]').exists()).toBe(true)
+    expect(FakeEventSource.instances).toHaveLength(1)
+    expect(FakeEventSource.instances[0]!.url).toBe(`/api/campaigns/${makeCampaign().id}/events`)
+    w.unmount()
+  })
+
+  it('a first event that is already completed renders the final counts and closes the stream', async () => {
+    // A small campaign finishes in seconds: after a refresh the very first
+    // snapshot can be `completed`, and the server hangs up right after it.
+    setClient(fakeClient({ getCampaign: vi.fn(async () => approvedCampaign('completed')) as never }))
+    const { w } = await boot('/c/xyz')
+    const src = FakeEventSource.instances[0]!
+    src.emit('status', snapshot({ status: 'completed', sms: { queued: 0, sending: 0, sent: 38, failed: 2, skipped: 0 }, email: { queued: 0, sending: 0, sent: 60, failed: 0, skipped: 0 } }))
+    await flushPromises()
+    expect(w.get('[data-test=status]').text()).toBe('Completed')
+    expect(w.get('[data-test=sms-sent]').text()).toBe('38')
+    expect(w.get('[data-test=sms-failed]').text()).toBe('2')
+    expect(w.get('[role=progressbar]').attributes('aria-valuenow')).toBe('100')
+    expect(w.find('[data-test=connection]').exists()).toBe(false)
+    expect(w.find('[data-test=lost]').exists()).toBe(false)
+    expect(src.closed).toBe(true)
+    // the server's hang-up must not make the page reconnect
+    src.fail(2)
+    await flushPromises()
+    expect(FakeEventSource.instances).toHaveLength(1)
+    expect(w.get('[data-test=status]').text()).toBe('Completed')
+    w.unmount()
+  })
+})
+
+describe('whole flow in one page', () => {
+  it('create, generate, approve and reach the live panel', async () => {
+    FakeEventSource.reset()
+    setEventSourceFactory((u) => new FakeEventSource(u) as never)
+    const gate = channel()
+    const client = fakeClient({
+      streamContent: vi.fn(() => gate.iter) as never,
+      approve: vi.fn(async () => approvedCampaign()) as never,
+    })
+    setClient(client)
+    const { w } = await boot('/')
+    await w.get('textarea').setValue('hello')
+    await w.get('form').trigger('submit')
+    await flushPromises()
+    expect(w.find('[data-test=status]').exists()).toBe(false)
+    await w.get('[data-test=generate]').trigger('click')
+    gate.push({ kind: 'final', content: makeContent({ revision: 4 }), repaired: false })
+    await flushPromises()
+    await w.get('[data-test=approve]').trigger('click')
+    await flushPromises()
+    expect(client.approve).toHaveBeenCalledWith(makeCampaign().id, 4)
+    expect(w.get('[data-test=status]').text()).toMatch(/approved/i)
+    expect(FakeEventSource.instances).toHaveLength(1)
+    expect(document.activeElement?.tagName).toBe('H2') // focus moved to the new step
+    expect(document.activeElement?.textContent).toMatch(/Delivery/)
     w.unmount()
   })
 })

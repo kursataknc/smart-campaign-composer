@@ -272,7 +272,7 @@ describe('approving', () => {
     w.unmount()
   })
 
-  it('shows the approved state with what was queued and the skipped count', async () => {
+  it('shows the approved state with what was queued (notices live in the live panel)', async () => {
     const { w, client } = await reviewing()
     client.approve.mockResolvedValueOnce(
       makeCampaign({
@@ -285,9 +285,6 @@ describe('approving', () => {
     await flushPromises()
     expect(w.get('[data-test=approved]').text()).toMatch(/approved/i)
     expect(w.get('[data-test=queued]').text()).toContain('97')
-    expect(w.get('[data-test=skipped]').text()).toMatch(/3 recipients/)
-    expect(w.get('[data-test=skipped]').text()).toMatch(/over a (length )?limit/i)
-    expect(w.get('[data-test=approval-warnings]').text()).toMatch(/audience changed/i)
     expect(w.find('[data-test=approve]').exists()).toBe(false)
     expect(w.find('textarea').exists()).toBe(false)
     await expectNoA11yViolations(w.element)

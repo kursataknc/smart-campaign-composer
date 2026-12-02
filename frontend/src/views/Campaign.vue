@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { messageFor } from '../api/errors'
 import AudienceStep from '../components/AudienceStep.vue'
 import ContentStep from '../components/ContentStep.vue'
+import LivePanel from '../components/LivePanel.vue'
 import StepCard from '../components/StepCard.vue'
 import { useCampaignStore } from '../stores/campaign'
 
@@ -20,6 +21,13 @@ watch(
 )
 
 const phase = computed(() => store.state.phase)
+
+// Only an approval made on this page moves focus to the delivery step; opening
+// an already approved campaign must not steal focus on load.
+const justApproved = ref(false)
+watch(phase, (p, before) => {
+  if (before === 'approving' && p === 'approved') justApproved.value = true
+})
 const campaign = computed(() => store.campaign)
 const failure = computed(() => (store.state.phase === 'failed' ? store.state.code : null))
 </script>
@@ -42,6 +50,9 @@ const failure = computed(() => (store.state.phase === 'failed' ? store.state.cod
       </StepCard>
       <StepCard :n="3" title="Content" :state="phase === 'approved' ? 'done' : 'active'">
         <ContentStep />
+      </StepCard>
+      <StepCard v-if="phase === 'approved'" :n="4" title="Delivery" state="active" :focus-on-mount="justApproved">
+        <LivePanel />
       </StepCard>
     </template>
   </main>

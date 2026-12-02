@@ -54,11 +54,6 @@ const smsWarn = computed(() => varWarnings(sms.value))
 const subjectWarn = computed(() => varWarnings(subject.value))
 const bodyWarn = computed(() => varWarnings(body.value))
 
-const approvalWarnings: Record<string, string> = {
-  audience_changed: 'The audience changed between your preview and the approval. The approved size is shown above.',
-  all_recipients_skipped: 'Every recipient was skipped, so nothing will be delivered.',
-}
-
 const alertBox = ref<HTMLElement | null>(null)
 const staleBox = ref<HTMLElement | null>(null)
 watch(streamError, async (e) => {
@@ -156,8 +151,6 @@ function save() {
           <dd data-test="queued">{{ approval.queued.total }}</dd>
         </div>
       </dl>
-      <p v-if="approval && approval.skipped_over_limit > 0" class="notice warn" data-test="skipped">{{ approval.skipped_over_limit }} recipients were skipped because their personalised text was over a length limit.</p>
-      <p v-for="w in approval?.warnings ?? []" :key="w" class="notice warn" data-test="approval-warnings">{{ approvalWarnings[w] ?? w }}</p>
       <template v-if="approvedContent">
         <h3>SMS</h3>
         <p class="preview"><TemplatePreview :text="approvedContent.sms_body" /></p>

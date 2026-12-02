@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { nextTick, ref, useId, watch } from 'vue'
+import { nextTick, onMounted, ref, useId, watch } from 'vue'
 
-const props = defineProps<{ n: number; title: string; state: 'active' | 'done' | 'todo' }>()
+const props = defineProps<{ n: number; title: string; state: 'active' | 'done' | 'todo'; focusOnMount?: boolean }>()
 const id = useId()
 const heading = ref<HTMLElement | null>(null)
 
@@ -17,6 +17,12 @@ watch(
     }
   },
 )
+
+// A step that appears because the user just completed the previous one (the
+// delivery step after approval) takes focus when it is created.
+onMounted(() => {
+  if (props.focusOnMount && props.state === 'active') heading.value?.focus()
+})
 </script>
 
 <template>

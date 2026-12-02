@@ -77,3 +77,49 @@ export function channel() {
     },
   }
 }
+
+// A hand-driven EventSource. `emit` delivers a named event, `fail(state)` is an
+// error with the given readyState (0 = the browser will retry, 2 = it gave up).
+export class FakeEventSource {
+  static instances: FakeEventSource[] = []
+  static reset() {
+    FakeEventSource.instances = []
+  }
+  readyState = 0
+  closed = false
+  private listeners = new Map<string, ((e: Event) => void)[]>()
+  constructor(public url: string) {
+    FakeEventSource.instances.push(this)
+  }
+  addEventListener(name: string, fn: (e: Event) => void) {
+    this.listeners.set(name, [...(this.listeners.get(name) ?? []), fn])
+  }
+  close() {
+    this.closed = true
+    this.readyState = 2
+  }
+  open() {
+    this.readyState = 1
+    this.fire('open', new Event('open'))
+  }
+  emit(name: string, data: unknown) {
+    this.readyState = 1
+    this.fire(name, new MessageEvent(name, { data: typeof data === 'string' ? data : JSON.stringify(data) }))
+  }
+  fail(readyState: 0 | 2) {
+    this.readyState = readyState
+    this.fire('error', new Event('error'))
+  }
+  private fire(name: string, e: Event) {
+    if (this.closed && name !== 'error') return
+    for (const fn of this.listeners.get(name) ?? []) fn(e)
+  }
+  get last() {
+    return FakeEventSource.instances[FakeEventSource.instances.length - 1]
+  }
+}
+
+export function snapshot(over: Partial<import('../api/types').Progress> = {}): import('../api/types').Progress {
+  const z = { queued: 0, sending: 0, sent: 0, failed: 0, skipped: 0 }
+  return { status: 'sending', total: 100, sms: { ...z, queued: 30, sent: 10 }, email: { ...z, queued: 40, sent: 20 }, warnings: [], ...over }
+}
