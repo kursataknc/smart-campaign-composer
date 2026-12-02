@@ -62,6 +62,9 @@ func briefUser(brief string) string {
 	return "Brief (JSON string): " + string(q)
 }
 
+// ValidateBrief lets the API refuse a brief before any row is created.
+func ValidateBrief(brief string) error { return checkBrief(brief) }
+
 // checkBrief enforces the brief bounds; it never cuts.
 func checkBrief(brief string) error {
 	if strings.TrimSpace(brief) == "" {
