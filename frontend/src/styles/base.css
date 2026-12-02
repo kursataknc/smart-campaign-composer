@@ -72,3 +72,4 @@ pre { background: var(--bg); border: 1px solid var(--border); border-radius: 6px
 table.counts { border-collapse: collapse; width: 100%; margin: 0.5rem 0; }
 table.counts th, table.counts td { border: 1px solid var(--border); padding: 0.4rem 0.6rem; text-align: right; }
 table.counts th[scope='row'], table.counts th:first-child { text-align: left; }
+blockquote.brief { margin: 0; padding-left: 0.75rem; border-left: 4px solid var(--border); white-space: pre-wrap; overflow-wrap: anywhere; }

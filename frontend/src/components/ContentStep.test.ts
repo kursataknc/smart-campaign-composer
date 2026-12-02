@@ -285,6 +285,8 @@ describe('approving', () => {
     await flushPromises()
     expect(w.get('[data-test=approved]').text()).toMatch(/approved/i)
     expect(w.get('[data-test=queued]').text()).toContain('97')
+    expect(w.get('[data-test=queued-label]').text()).toBe('Recipients queued')
+    expect(w.get('[data-test=queued-channels]').text()).toMatch(/38 by SMS.*59 by email/)
     expect(w.find('[data-test=approve]').exists()).toBe(false)
     expect(w.find('textarea').exists()).toBe(false)
     await expectNoA11yViolations(w.element)

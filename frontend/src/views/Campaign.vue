@@ -45,6 +45,9 @@ const failure = computed(() => (store.state.phase === 'failed' ? store.state.cod
       <button type="button" data-test="retry" @click="store.restore(props.id)">Retry</button>
     </div>
     <template v-else-if="campaign">
+      <StepCard :n="1" title="Brief" state="done" data-test="brief-card">
+        <blockquote class="brief" data-test="brief">{{ campaign.brief }}</blockquote>
+      </StepCard>
       <StepCard :n="2" title="Audience" state="done">
         <AudienceStep :campaign="campaign" />
       </StepCard>

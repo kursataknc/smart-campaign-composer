@@ -75,6 +75,18 @@ describe('home', () => {
 })
 
 describe('campaign view', () => {
+  it('shows the brief as step 1 and renders markup in it as inert text', async () => {
+    const evil = '<img src=x onerror=alert(1)><script>alert(2)</script>'
+    setClient(fakeClient({ getCampaign: vi.fn(async () => makeCampaign({ brief: evil })) as never }))
+    const { w } = await boot('/c/xyz')
+    const card = w.get('[data-test=brief-card]')
+    expect(card.get('h2').text()).toContain('Brief')
+    expect(card.get('[data-test=brief]').text()).toBe(evil)
+    expect(w.find('img').exists()).toBe(false)
+    expect(w.find('script').exists()).toBe(false)
+    w.unmount()
+  })
+
   it('shows a loading state, then the audience, and the mode badge in the header', async () => {
     let release: (c: ReturnType<typeof makeCampaign>) => void = () => undefined
     setClient(fakeClient({ getCampaign: vi.fn(() => new Promise((r) => (release = r as never))) as never }))

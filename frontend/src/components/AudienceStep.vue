@@ -13,8 +13,6 @@ const otherWarnings = computed(() => (seg.value?.warnings ?? []).filter((w) => w
 
 <template>
   <div class="narrow">
-    <p class="muted">Your brief</p>
-    <blockquote data-test="brief" style="margin: 0 0 1rem; padding-left: 0.75rem; border-left: 4px solid var(--border)">{{ campaign.brief }}</blockquote>
     <p v-if="!seg">This campaign has no audience yet.</p>
     <template v-else>
       <dl class="stats">

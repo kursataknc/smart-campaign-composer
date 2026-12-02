@@ -147,10 +147,11 @@ function save() {
       <div class="notice ok" data-test="approved"><strong data-mark="Done:">Campaign approved.</strong> The messages were queued for the mock provider.</div>
       <dl v-if="approval" class="stats">
         <div>
-          <dt>Queued messages</dt>
+          <dt data-test="queued-label">Recipients queued</dt>
           <dd data-test="queued">{{ approval.queued.total }}</dd>
         </div>
       </dl>
+      <p v-if="approval" class="muted" data-test="queued-channels">{{ approval.queued.sms }} by SMS, {{ approval.queued.email }} by email (a person reachable on both gets both messages).</p>
       <template v-if="approvedContent">
         <h3>SMS</h3>
         <p class="preview"><TemplatePreview :text="approvedContent.sms_body" /></p>

@@ -27,7 +27,7 @@ describe('AudienceStep', () => {
     await expectNoA11yViolations(w.element)
   })
 
-  it('shows the brief and the empty_audience warning visibly, and says approval is closed', async () => {
+  it('shows the empty_audience warning visibly, and says approval is closed', async () => {
     const c = makeCampaign({ segment: emptyAudience() })
     const w = mount(AudienceStep, { props: { campaign: c } })
     const alert = w.get('[role=alert]')
@@ -36,9 +36,9 @@ describe('AudienceStep', () => {
     await expectNoA11yViolations(w.element)
   })
 
-  it('renders a brief and a rule value with markup as inert text', () => {
+  it('renders a rule value with markup as inert text', () => {
     const evil = '<img src=x onerror=alert(1)><script>alert(2)</script>'
-    const c = makeCampaign({ brief: evil, segment: { rule: { field: 'city', op: 'eq', value: evil }, audience: { sms: 1, email: 1, total: 1 }, warnings: [] } })
+    const c = makeCampaign({ segment: { rule: { field: 'city', op: 'eq', value: evil }, audience: { sms: 1, email: 1, total: 1 }, warnings: [] } })
     const w = mount(AudienceStep, { props: { campaign: c } })
     expect(w.find('img').exists()).toBe(false)
     expect(w.find('script').exists()).toBe(false)
