@@ -125,6 +125,7 @@ func TestEnqueue_ConflictDoNothing(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		t.Cleanup(func() { _ = tx.Rollback(context.Background()) }) // a failing round must not leave the pool blocked
 		queued, skipped, err := enqueue(context.Background(), tx, id, segment.ChannelSMS, v, rs)
 		if err != nil || queued != want || skipped != 0 {
 			t.Fatalf("round %d: queued=%d skipped=%d err=%v, want queued=%d", round, queued, skipped, err, want)

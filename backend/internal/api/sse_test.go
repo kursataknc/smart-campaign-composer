@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -160,9 +161,13 @@ func (m *blockingModel) Call(ctx context.Context, req llm.Request, onDelta func(
 	}
 	onDelta(`{"sms_body":"Merha`)
 	close(m.started)
-	<-ctx.Done()
-	close(m.cancelled)
-	return llm.Response{}, ctx.Err()
+	select {
+	case <-ctx.Done():
+		close(m.cancelled)
+		return llm.Response{}, ctx.Err()
+	case <-time.After(5 * time.Second): // bounded, so a regression fails instead of hanging the suite
+		return llm.Response{}, errors.New("test model: never cancelled")
+	}
 }
 
 func TestSSE_ClientDisconnect(t *testing.T) {
