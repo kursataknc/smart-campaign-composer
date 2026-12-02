@@ -3,10 +3,10 @@
 # It runs the real frontend image in front of a fake upstream that sends one
 # event, waits 3 seconds, then sends another: with buffering the client would
 # see both at once. Needs docker. MUTATE=gzip|timeout|buffering changes the
-# nginx config and the test must then FAIL for gzip and timeout (evidence that
-# the check can fail). buffering is expected to SURVIVE: nginx 1.27 forwards a
-# plain chunked stream promptly even with proxy_buffering on, so the directive
-# is kept as an explicit guarantee, not as something this test can prove.
+# nginx config. Only timeout makes this test FAIL: nginx 1.27 forwards a plain
+# chunked stream promptly even with proxy_buffering on or gzip on, so those two
+# survive. proxy_buffering off and gzip off stay in the config as explicit
+# guarantees; this test does not prove them (ADR-0008).
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -104,6 +104,18 @@ hdr=$(curl -sI "http://127.0.0.1:$PORT/")
 echo "$hdr" | grep -qi "content-security-policy: default-src 'self'" || fail "no Content-Security-Policy"
 echo "$hdr" | grep -qi 'x-content-type-options: nosniff' || fail "no X-Content-Type-Options"
 curl -fsS "http://127.0.0.1:$PORT/c/some-campaign-id" | grep -q '<div id="app">' || fail "client route did not fall back to index.html"
+
+# 5b. A missing asset is a 404, never the app as 200 text/html (a stale cached
+# index.html after a rebuild would otherwise show a blank page), and the page
+# itself must not be cached.
+code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/assets/does-not-exist.js")
+[ "$code" = "404" ] || fail "a missing asset answered $code instead of 404"
+for path in / /c/some-campaign-id; do
+  h=$(curl -sI "http://127.0.0.1:$PORT$path")
+  echo "$h" | grep -qi 'cache-control: no-cache' || fail "$path is cacheable"
+  echo "$h" | grep -qi "content-security-policy: default-src 'self'" || fail "$path lost its security headers"
+  echo "$h" | grep -qi 'x-content-type-options: nosniff' || fail "$path lost nosniff"
+done
 
 # 6. The long read timeout is really configured.
 docker exec "$FE" nginx -T 2>/dev/null | grep -q 'proxy_read_timeout 3600s' || fail "proxy_read_timeout is not 3600s"

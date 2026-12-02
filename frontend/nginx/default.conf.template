@@ -13,10 +13,7 @@ server {
     # and gets its JSON error instead of nginx's HTML 413 page.
     client_max_body_size 128k;
 
-    # Second wall behind "no v-html": only same-origin scripts, styles and requests.
-    add_header Content-Security-Policy "default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" always;
-    add_header X-Content-Type-Options "nosniff" always;
-    add_header Referrer-Policy "no-referrer" always;
+    include /etc/nginx/security-headers.conf;
 
     location /api/ {
         # The trailing slash strips the /api prefix: /api/campaigns -> /campaigns.
@@ -37,8 +34,22 @@ server {
         proxy_send_timeout 3600s;
     }
 
+    # Built files have content-hashed names: a missing one is a 404, never the
+    # app page (a stale cached index.html after a rebuild would show a blank page).
+    location /assets/ {
+        try_files $uri =404;
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        include /etc/nginx/security-headers.conf;
+    }
+
+    # The page itself is never cached, so a rebuild is picked up at once.
+    location = /index.html {
+        add_header Cache-Control "no-cache" always;
+        include /etc/nginx/security-headers.conf;
+    }
+
     # Client-side routes (/c/<id>) fall back to the app.
     location / {
-        try_files $uri $uri/ /index.html;
+        try_files $uri /index.html;
     }
 }
