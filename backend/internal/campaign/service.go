@@ -162,10 +162,15 @@ func (s *Service) Get(ctx context.Context, id string) (Campaign, error) {
 		status                         string
 		rule                           *string
 		shownSize, shownSMS, shownMail *int
+		approvedAt                     *time.Time
+		approvedSMS, approvedMail      *int
+		size, skipped                  int
 	)
 	err := s.d.Pool.QueryRow(ctx, `SELECT id::text, brief, status::text, coalesce(llm_model,''), created_at, segment_rule::text,
-		shown_size, shown_sms, shown_email FROM campaigns WHERE id = $1::uuid`, id).
-		Scan(&c.ID, &c.Brief, &status, &c.Model, &c.CreatedAt, &rule, &shownSize, &shownSMS, &shownMail)
+		shown_size, shown_sms, shown_email, approved_at, approved_sms, approved_email, coalesce(segment_size, 0), skipped_over_limit
+		FROM campaigns WHERE id = $1::uuid`, id).
+		Scan(&c.ID, &c.Brief, &status, &c.Model, &c.CreatedAt, &rule, &shownSize, &shownSMS, &shownMail,
+			&approvedAt, &approvedSMS, &approvedMail, &size, &skipped)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Campaign{}, ErrNotFound
 	}
@@ -186,5 +191,52 @@ func (s *Service) Get(ctx context.Context, id string) (Campaign, error) {
 		shown := Counts{SMS: *shownSMS, Email: *shownMail, Total: *shownSize}
 		c.Segment = &SegmentInfo{Rule: b, Shown: shown, Warnings: segment.AudienceWarnings(shown.Total)}
 	}
+	if c.Content, err = loadLatestContent(ctx, s.d.Pool, id); err != nil {
+		return Campaign{}, err
+	}
+	if approvedAt != nil && approvedSMS != nil && approvedMail != nil {
+		a := &ApprovalInfo{ApprovedAt: *approvedAt, Approved: Counts{SMS: *approvedSMS, Email: *approvedMail, Total: size}, SkippedOverLimit: skipped}
+		rows, err := s.d.Pool.Query(ctx, `SELECT channel::text, count(*) FROM messages WHERE campaign_id = $1::uuid GROUP BY channel`, id)
+		if err != nil {
+			return Campaign{}, fmt.Errorf("campaign: count messages: %w", err)
+		}
+		for rows.Next() {
+			var ch string
+			var n int
+			if err := rows.Scan(&ch, &n); err != nil {
+				rows.Close()
+				return Campaign{}, fmt.Errorf("campaign: count messages: %w", err)
+			}
+			if ch == "sms" {
+				a.Queued.SMS = n
+			} else {
+				a.Queued.Email = n
+			}
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return Campaign{}, fmt.Errorf("campaign: count messages: %w", err)
+		}
+		a.Queued.Total, err = s.queuedPeople(ctx, id)
+		if err != nil {
+			return Campaign{}, err
+		}
+		if c.Segment != nil && a.Approved != c.Segment.Shown {
+			a.Warnings = []string{WarningAudienceChanged}
+		}
+		c.Approval = a
+	}
 	return c, nil
+}
+
+// WarningAudienceChanged is reported when the approved audience sizes differ
+// from the sizes shown before approval. It compares sizes, not membership.
+const WarningAudienceChanged = "audience_changed"
+
+func (s *Service) queuedPeople(ctx context.Context, id string) (int, error) {
+	var n int
+	if err := s.d.Pool.QueryRow(ctx, `SELECT count(DISTINCT user_id) FROM messages WHERE campaign_id = $1::uuid`, id).Scan(&n); err != nil {
+		return 0, fmt.Errorf("campaign: count queued people: %w", err)
+	}
+	return n, nil
 }

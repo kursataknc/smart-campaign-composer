@@ -190,3 +190,41 @@ func (s *Service) saveRevision(ctx context.Context, id string, c content.Content
 	}
 	return ContentView{Revision: rev, Source: source, SMSBody: c.SMSBody, EmailSubject: c.EmailSubject, EmailBody: c.EmailBody, MaxFirstNameRunes: worst}, nil
 }
+
+// loadLatestContent returns the newest revision (both channel rows), or nil
+// when there is none.
+func loadLatestContent(ctx context.Context, q querier, id string) (*ContentView, error) {
+	rows, err := q.Query(ctx, `SELECT channel::text, coalesce(subject, ''), body, source, revision, coalesce((validation->>'max_first_name_runes')::int, 0)
+		FROM campaign_contents WHERE campaign_id = $1::uuid
+		AND revision = (SELECT max(revision) FROM campaign_contents WHERE campaign_id = $1::uuid)`, id)
+	if err != nil {
+		return nil, fmt.Errorf("campaign: load content: %w", err)
+	}
+	defer rows.Close()
+	var v ContentView
+	seen := map[string]bool{}
+	for rows.Next() {
+		var ch, subject, body string
+		var worst int
+		if err := rows.Scan(&ch, &subject, &body, &v.Source, &v.Revision, &worst); err != nil {
+			return nil, fmt.Errorf("campaign: load content: %w", err)
+		}
+		seen[ch] = true
+		v.MaxFirstNameRunes = worst
+		if ch == "sms" {
+			v.SMSBody = body
+		} else {
+			v.EmailSubject, v.EmailBody = subject, body
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("campaign: load content: %w", err)
+	}
+	if len(seen) == 0 {
+		return nil, nil
+	}
+	if !seen["sms"] || !seen["email"] {
+		return nil, fmt.Errorf("campaign: revision %d is missing a channel", v.Revision)
+	}
+	return &v, nil
+}
