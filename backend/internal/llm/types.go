@@ -102,3 +102,6 @@ type CallRecord struct {
 type Recorder interface {
 	Record(ctx context.Context, rec CallRecord) error
 }
+
+// ErrBriefEmpty is returned for a blank brief; no model call is made.
+var ErrBriefEmpty = errors.New("the brief is empty")
