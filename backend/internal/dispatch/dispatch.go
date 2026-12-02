@@ -2,6 +2,7 @@ package dispatch
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -41,6 +42,8 @@ type Dispatcher struct {
 	limiters map[provider.Channel]*Limiter
 	stale    atomic.Int64
 	log      *slog.Logger
+
+	afterClaim func() // test seam: runs right after a claim commits
 }
 
 // New builds a Dispatcher. A nil sleep means RealSleep. The jitter source must
@@ -100,16 +103,28 @@ const recordTimeout = 10 * time.Second
 // shutdown must not abort a send whose outcome would then be lost. Only the
 // wait for a token honours ctx, and then the message is released unsent.
 func (d *Dispatcher) RunOnce(ctx context.Context, ch provider.Channel) (worked bool, err error) {
-	claimed, err := d.q.Claim(ctx, ch, 1, d.cfg.Lease)
+	detached := context.WithoutCancel(ctx)
+	// Claim and Consent run detached: a shutdown arriving mid-statement must not
+	// leave a committed claim nobody holds (it would wait out the lease and then
+	// be recorded as an ambiguous send that never happened). The worker loop
+	// checks ctx before every step, so no new claim starts after a shutdown.
+	cctx, ccancel := context.WithTimeout(detached, recordTimeout)
+	defer ccancel()
+	claimed, err := d.q.Claim(cctx, ch, 1, d.cfg.Lease)
 	if err != nil || len(claimed) == 0 {
 		return false, err
 	}
 	c := claimed[0]
-	detached := context.WithoutCancel(ctx)
+	if d.afterClaim != nil {
+		d.afterClaim()
+	}
 
-	granted, err := d.q.Consent(ctx, c.UserID, ch)
+	granted, err := d.q.Consent(cctx, c.UserID, ch)
 	if err != nil {
-		return true, err // the lease reaper returns the message
+		if _, rerr := d.q.Release(cctx, c); rerr != nil {
+			return true, errors.Join(err, rerr) // the lease reaper returns the message
+		}
+		return true, err
 	}
 	if !granted {
 		return true, d.record(detached, c, queue.Result{Status: queue.StatusSkipped, Outcome: "skipped", Error: "consent revoked before send"})

@@ -158,3 +158,16 @@ func TestJitter_SharedAcrossGoroutines(t *testing.T) {
 		t.Error("the same seed must give the same sequence")
 	}
 }
+
+// Review finding 2: a transport failure (connection reset after the request was
+// written, body read failure) may follow an accepted send, like a timeout.
+func TestDecide_TransportErrorIsAmbiguousAndSaysSoWhenItEndsTheMessage(t *testing.T) {
+	err := perr(provider.KindTransient, 0, 0, errors.New("connection reset by peer"))
+	d := decide(err, 1, pol, func() float64 { return 0 })
+	if d.Status != queue.StatusQueued || d.Outcome != "transport_ambiguous" || !strings.HasPrefix(d.Error, "ambiguous:") {
+		t.Errorf("first = %+v", d)
+	}
+	if d := decide(err, 5, pol, func() float64 { return 0 }); d.Status != queue.StatusFailed || !strings.HasPrefix(d.Error, "ambiguous:") {
+		t.Errorf("last = %+v, want failed with an ambiguous: last_error", d)
+	}
+}

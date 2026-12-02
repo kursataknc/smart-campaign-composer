@@ -356,3 +356,24 @@ func TestDispatch_CancelWhileWaitingForTokenReleasesTheMessage(t *testing.T) {
 		t.Errorf("queued untouched rows = %s, want 2 (the claimed one released without an attempt)", got)
 	}
 }
+
+// Review finding 1: a shutdown between the claim and the consent check must not
+// strand the message in `sending` (it would wait out the whole lease and then be
+// recorded as an ambiguous send that never happened).
+func TestDispatch_CancelBetweenClaimAndConsentReleasesTheMessage(t *testing.T) {
+	e := newEnv(t)
+	e.campaign(t, sms, 1, 1)
+	fake := provider.NewFake()
+	d := e.dispatcher(t, fake)
+	ctx, cancel := context.WithCancel(context.Background())
+	d.afterClaim = cancel // the shutdown signal arrives right after the claim commits
+	if _, err := d.RunOnce(ctx, sms); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.scalar(t, `SELECT status::text||'/'||attempts||'/'||coalesce(locked_until::text,'null') FROM messages`); got != "queued/0/null" {
+		t.Errorf("row = %s, want queued/0/null (released, no attempt used)", got)
+	}
+	if fake.Attempts() != 0 {
+		t.Errorf("%d sends after the shutdown began", fake.Attempts())
+	}
+}

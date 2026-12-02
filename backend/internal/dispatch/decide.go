@@ -80,6 +80,10 @@ func decide(err error, attempts int, p Policy, jitter func() float64) Decision {
 			wait = provider.MaxRetryAfter
 		}
 		return retry(Decision{Outcome: "rate_limited", HTTPStatus: pe.Status, Error: text, Wait: wait})
+	case pe.Kind == provider.KindTransient && pe.Status == 0:
+		// A transport failure (reset after the request was written, a body read
+		// that failed after a 2xx) can follow an accepted send, like a timeout.
+		return retry(Decision{Outcome: "transport_ambiguous", Error: bound("ambiguous: transport error: " + err.Error()), Wait: backoff(attempts, p, jitter)})
 	case pe.Kind == provider.KindTransient:
 		return retry(Decision{Outcome: "transient", HTTPStatus: pe.Status, Error: text, Wait: backoff(attempts, p, jitter)})
 	default: // KindPermanent: 4xx including 422, and 3xx

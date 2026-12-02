@@ -26,7 +26,7 @@ var (
 	campaignStatuses = []string{"draft", "approved", "sending", "completed", "cancelled"}
 	// outcomes that mean the provider (or the network) did not simply accept.
 	errorOutcomes = map[string]bool{"transient": true, "rate_limited": true, "permanent": true, "ambiguous": true,
-		"timeout_ambiguous": true, "invalid_message": true, "error": true}
+		"timeout_ambiguous": true, "transport_ambiguous": true, "invalid_message": true, "error": true}
 )
 
 // New returns the /metrics handler. local reports the dispatcher's in-process

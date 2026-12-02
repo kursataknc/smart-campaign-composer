@@ -72,8 +72,13 @@ WITH picked AS (
 	SET status = 'sending', locked_until = $4, attempts = m.attempts + 1
 	FROM picked
 	WHERE m.id = picked.id
-	RETURNING m.id, m.campaign_id::text AS campaign_id, m.user_id, m.channel::text AS channel,
+	RETURNING m.id, m.campaign_id AS cid, m.campaign_id::text AS campaign_id, m.user_id, m.channel::text AS channel,
 		coalesce(m.rendered_subject, '') AS subject, m.rendered_body, m.idempotency_key, m.attempts
+), flip AS (
+	-- Same statement as the claim: a cancelled caller cannot leave rows claimed
+	-- but unreported, and the campaign cannot lag its first claim.
+	UPDATE campaigns SET status = 'sending'
+	WHERE id IN (SELECT cid FROM upd) AND status = 'approved'
 )
 SELECT upd.id, upd.campaign_id, upd.user_id, upd.channel, upd.subject, upd.rendered_body, upd.idempotency_key, upd.attempts,
 	CASE upd.channel WHEN 'email' THEN u.email ELSE coalesce(u.phone, '') END
@@ -84,7 +89,7 @@ ORDER BY upd.id`
 // statement: no transaction stays open while the caller sends, the lease
 // (locked_until) covers that. attempts is incremented here, so a message that
 // keeps killing its worker is still bounded by the attempt limit. The first
-// claim of a campaign moves it approved -> sending.
+// claim of a campaign moves it approved -> sending in the same statement.
 func (q *Queue) Claim(ctx context.Context, ch provider.Channel, n int, lease time.Duration) ([]Claimed, error) {
 	now := q.clk.Now()
 	rows, err := q.pool.Query(ctx, claimSQL, string(ch), now, n, now.Add(lease))
@@ -93,7 +98,6 @@ func (q *Queue) Claim(ctx context.Context, ch provider.Channel, n int, lease tim
 	}
 	defer rows.Close()
 	var out []Claimed
-	campaigns := map[string]struct{}{}
 	for rows.Next() {
 		var c Claimed
 		var channel string
@@ -102,21 +106,11 @@ func (q *Queue) Claim(ctx context.Context, ch provider.Channel, n int, lease tim
 		}
 		c.Channel = provider.Channel(channel)
 		out = append(out, c)
-		campaigns[c.CampaignID] = struct{}{}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("queue: claim: %w", err)
 	}
 	rows.Close()
-	if len(campaigns) > 0 {
-		ids := make([]string, 0, len(campaigns))
-		for id := range campaigns {
-			ids = append(ids, id)
-		}
-		if _, err := q.pool.Exec(ctx, `UPDATE campaigns SET status = 'sending' WHERE id = ANY($1::uuid[]) AND status = 'approved'`, ids); err != nil {
-			return nil, fmt.Errorf("queue: mark campaign sending: %w", err)
-		}
-	}
 	return out, nil
 }
 
