@@ -45,8 +45,12 @@ type Dispatch struct {
 	JitterSeed        int64 // 0 means seed from the clock
 }
 
-// leaseMargin is how much longer than one send a lease must be.
-const leaseMargin = 5 * time.Second
+// recordAllowance is the time the dispatcher may spend writing a result; it
+// matches dispatch's recordTimeout.
+const (
+	recordAllowance = 10 * time.Second
+	leaseMargin     = 5 * time.Second
+)
 
 // LoadDispatch reads the dispatch variables. Defaults: 100 msg/s, 5 attempts,
 // 8 workers per channel, 60 s lease, 10 s send timeout, backoff 500 ms up to
@@ -85,8 +89,12 @@ func LoadDispatch(role Role) (Dispatch, error) {
 	if d.JitterSeed, err = envInt64("JITTER_SEED", 0); err != nil {
 		return Dispatch{}, err
 	}
-	if d.Lease < d.SendTimeout+leaseMargin {
-		return Dispatch{}, fmt.Errorf("config: LEASE_SECONDS (%s) must be at least SEND_TIMEOUT_SECONDS plus %s (%s), or a slow send outlives its lease and is sent twice", d.Lease, leaseMargin, d.SendTimeout+leaseMargin)
+	// A worker holds its lease through the token wait (up to workers/rate), the
+	// send and the result write; a lease shorter than that is reaped while the
+	// first worker is still going, which burns an attempt and logs a stale result.
+	tokenWait := time.Duration((int64(d.WorkersPerChannel)+int64(d.RatePerSec)-1)/int64(d.RatePerSec)) * time.Second
+	if need := tokenWait + d.SendTimeout + recordAllowance + leaseMargin; d.Lease < need {
+		return Dispatch{}, fmt.Errorf("config: LEASE_SECONDS (%s) must be at least %s: the token wait (WORKERS_PER_CHANNEL/RATE_LIMIT_PER_SEC, %s) + SEND_TIMEOUT_SECONDS (%s) + %s for the result write + %s margin", d.Lease, need, tokenWait, d.SendTimeout, recordAllowance, leaseMargin)
 	}
 	if d.BackoffMax < d.BackoffBase {
 		return Dispatch{}, fmt.Errorf("config: BACKOFF_MAX_SECONDS (%s) must not be below BACKOFF_BASE_MS (%s)", d.BackoffMax, d.BackoffBase)

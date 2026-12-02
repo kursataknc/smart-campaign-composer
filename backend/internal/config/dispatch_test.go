@@ -53,17 +53,30 @@ func TestLoadDispatch_RejectsBadValuesNamingTheVariable(t *testing.T) {
 	}
 }
 
-func TestLoadDispatch_LeaseMustOutliveTheSend(t *testing.T) {
+// Review finding 3: a worker holds its lease through the token wait, the send
+// and the result write.
+func TestLoadDispatch_LeaseMustOutliveWaitSendAndRecord(t *testing.T) {
 	clearDispatchEnv(t)
 	t.Setenv("MOCK_PROVIDER_URL", "http://p:1")
 	t.Setenv("SEND_TIMEOUT_SECONDS", "30")
-	t.Setenv("LEASE_SECONDS", "34") // needs at least 35
+	t.Setenv("LEASE_SECONDS", "44") // 30 send + 10 record + 1 token wait + 5 margin = 46? wait is ceil(8/100)=1 -> needs 46
 	if _, err := LoadDispatch(RoleAll); err == nil || !strings.Contains(err.Error(), "LEASE_SECONDS") {
 		t.Fatalf("err = %v", err)
 	}
-	t.Setenv("LEASE_SECONDS", "35")
+	t.Setenv("LEASE_SECONDS", "46")
 	if _, err := LoadDispatch(RoleAll); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestLoadDispatch_LeaseMustOutliveTheTokenWaitOfASlowLimiter(t *testing.T) {
+	clearDispatchEnv(t)
+	t.Setenv("MOCK_PROVIDER_URL", "http://p:1")
+	t.Setenv("RATE_LIMIT_PER_SEC", "1")
+	t.Setenv("WORKERS_PER_CHANNEL", "64") // up to 64 s waiting for a token, default lease 60 s
+	err := func() error { _, err := LoadDispatch(RoleAll); return err }()
+	if err == nil || !strings.Contains(err.Error(), "LEASE_SECONDS") || !strings.Contains(err.Error(), "WORKERS_PER_CHANNEL") {
+		t.Fatalf("err = %v, want one naming LEASE_SECONDS and WORKERS_PER_CHANNEL", err)
 	}
 }
 
