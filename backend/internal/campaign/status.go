@@ -25,16 +25,23 @@ var ErrInvalidTransition = errors.New("invalid campaign status transition")
 // allowed is the only definition of the state machine. draft -> approved is
 // written by this package; approved -> sending -> completed by the dispatcher
 // (Phase 6). cancelled has no transition yet.
-var allowed = map[Status]Status{
-	StatusDraft:    StatusApproved,
-	StatusApproved: StatusSending,
-	StatusSending:  StatusCompleted,
+//
+// approved -> completed exists for a campaign with nothing to send (empty
+// audience, or every recipient skipped before sending): see queue.Sweep.
+var allowed = map[Status][]Status{
+	StatusDraft:    {StatusApproved},
+	StatusApproved: {StatusSending, StatusCompleted},
+	StatusSending:  {StatusCompleted},
 }
 
 // CanTransition reports whether from -> to is a legal move.
 func CanTransition(from, to Status) bool {
-	next, ok := allowed[from]
-	return ok && next == to
+	for _, next := range allowed[from] {
+		if next == to {
+			return true
+		}
+	}
+	return false
 }
 
 // Transition returns nil for a legal move and an ErrInvalidTransition error otherwise.

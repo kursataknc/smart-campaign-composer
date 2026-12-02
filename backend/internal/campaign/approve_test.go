@@ -2,6 +2,8 @@ package campaign
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"strings"
 	"sync"
@@ -126,7 +128,7 @@ func TestEnqueue_ConflictDoNothing(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = tx.Rollback(context.Background()) }) // a failing round must not leave the pool blocked
-		queued, skipped, err := enqueue(context.Background(), tx, id, segment.ChannelSMS, v, rs)
+		queued, skipped, err := enqueue(context.Background(), tx, id, segment.ChannelSMS, v, rs, testNow)
 		if err != nil || queued != want || skipped != 0 {
 			t.Fatalf("round %d: queued=%d skipped=%d err=%v, want queued=%d", round, queued, skipped, err, want)
 		}
@@ -149,7 +151,7 @@ func TestEnqueue_SkipsOverLimitRecipient(t *testing.T) {
 	}
 	tx, _ := e.pool.Begin(context.Background())
 	defer tx.Rollback(context.Background())
-	queued, skipped, err := enqueue(context.Background(), tx, id, segment.ChannelSMS, v, []recipient{{1, "Ayşe"}, {20, strings.Repeat("n", 70)}})
+	queued, skipped, err := enqueue(context.Background(), tx, id, segment.ChannelSMS, v, []recipient{{1, "Ayşe"}, {20, strings.Repeat("n", 70)}}, testNow)
 	if err != nil || queued != 1 || skipped != 1 {
 		t.Fatalf("queued=%d skipped=%d err=%v, want 1 and 1", queued, skipped, err)
 	}
@@ -349,5 +351,27 @@ func TestApprove_RetryNeedsNoRevision(t *testing.T) {
 	}
 	if c, err := e.svc.Approve(context.Background(), id, ApproveOptions{}); err != nil || c.Status != StatusApproved {
 		t.Errorf("a retry of a finished approval must return the stored result: %+v, %v", c, err)
+	}
+}
+
+func TestIdempotencyKey_CaseInsensitiveCampaignID(t *testing.T) {
+	const lower = "0a1b2c3d-4e5f-6789-abcd-ef0123456789"
+	upper := strings.ToUpper(lower)
+	if IdempotencyKey(upper, 7, segment.ChannelSMS) != IdempotencyKey(lower, 7, segment.ChannelSMS) {
+		t.Error("an upper-case campaign id must give the same key as the lower-case one")
+	}
+	sum := sha256.Sum256([]byte(lower + "|7|sms"))
+	if got, want := IdempotencyKey(lower, 7, segment.ChannelSMS), hex.EncodeToString(sum[:]); got != want {
+		t.Errorf("key changed for lower-case ids: %s, want %s (stored Phase 5 keys must stay valid)", got, want)
+	}
+}
+
+func TestApprove_NextAttemptAtComesFromClock(t *testing.T) {
+	e, id := approvable(t)
+	if _, err := e.svc.Approve(context.Background(), id, ApproveOptions{Revision: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if n := e.count(t, `SELECT count(*) FROM messages WHERE campaign_id=$1::uuid AND next_attempt_at <> $2`, id, testNow); n != 0 {
+		t.Errorf("%d messages have a next_attempt_at that is not the service clock's now", n)
 	}
 }

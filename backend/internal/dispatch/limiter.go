@@ -1,0 +1,101 @@
+// Package dispatch is the sending policy: a per-channel token bucket, the
+// retry decision table and the worker loop that ties them to the queue and the
+// provider (ADR-0007).
+package dispatch
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"time"
+
+	"smartcampaign/internal/clock"
+)
+
+// Sleeper waits for d or until ctx ends. Injected so tests never wait for
+// real time.
+type Sleeper func(ctx context.Context, d time.Duration) error
+
+// RealSleep waits on a timer and honours ctx.
+func RealSleep(ctx context.Context, d time.Duration) error {
+	if d <= 0 {
+		return ctx.Err()
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// Limiter is a token bucket with burst 1: slots are one interval apart and an
+// idle period earns no credit, so no one-second window can hold more than the
+// rate (a burst of B would allow B+rate). Reserve is pure arithmetic over the
+// injected clock; Wait adds the sleep. One Limiter per channel, shared by all
+// that channel's workers. Safe for concurrent use.
+type Limiter struct {
+	clk      clock.Clock
+	interval time.Duration
+	sleep    Sleeper
+
+	mu       sync.Mutex
+	nextFree time.Time
+	waits    int64
+	waited   time.Duration
+}
+
+// NewLimiter returns a Limiter for perSecond tokens per second. A nil sleep
+// means RealSleep. The interval is rounded up, so the rate is never exceeded
+// for rates that do not divide a second evenly.
+func NewLimiter(clk clock.Clock, perSecond int, sleep Sleeper) (*Limiter, error) {
+	if perSecond <= 0 {
+		return nil, errors.New("dispatch: rate must be positive")
+	}
+	if sleep == nil {
+		sleep = RealSleep
+	}
+	n := time.Duration(perSecond)
+	return &Limiter{clk: clk, interval: (time.Second + n - 1) / n, sleep: sleep}, nil
+}
+
+// Reserve takes the next slot and returns when it starts and how long from now
+// that is (0 when the bucket is idle).
+func (l *Limiter) Reserve() (slot time.Time, wait time.Duration) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.clk.Now()
+	slot = l.nextFree
+	if slot.Before(now) {
+		slot = now
+	}
+	l.nextFree = slot.Add(l.interval)
+	return slot, slot.Sub(now)
+}
+
+// Wait reserves a slot and sleeps until it. A cancelled context returns its
+// error (the slot is spent; that only makes the limiter more conservative).
+func (l *Limiter) Wait(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	_, wait := l.Reserve()
+	if wait <= 0 {
+		return nil
+	}
+	l.mu.Lock()
+	l.waits++
+	l.waited += wait
+	l.mu.Unlock()
+	return l.sleep(ctx, wait)
+}
+
+// Stats returns how many calls had to wait and the total time they were told
+// to wait.
+func (l *Limiter) Stats() (waits int64, total time.Duration) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.waits, l.waited
+}

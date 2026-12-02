@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -24,10 +26,10 @@ type ApproveOptions struct {
 }
 
 // IdempotencyKey is the key the dispatcher sends to the provider for one
-// message: a hash of (campaign, user, channel), so a retry after an ambiguous
+// message: a hash of (lower-cased campaign id, user, channel), so a retry after an ambiguous
 // timeout cannot double-send.
 func IdempotencyKey(campaignID string, userID int64, ch segment.Channel) string {
-	sum := sha256.Sum256([]byte(fmt.Sprintf("%s|%d|%s", campaignID, userID, ch)))
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%s|%d|%s", strings.ToLower(campaignID), userID, ch)))
 	return hex.EncodeToString(sum[:])
 }
 
@@ -100,7 +102,7 @@ func (s *Service) Approve(ctx context.Context, id string, o ApproveOptions) (Cam
 		ch segment.Channel
 		rs []recipient
 	}{{segment.ChannelSMS, smsRs}, {segment.ChannelEmail, emailRs}} {
-		_, sk, err := enqueue(ctx, tx, id, c.ch, validated, c.rs)
+		_, sk, err := enqueue(ctx, tx, id, c.ch, validated, c.rs, s.d.Clock.Now())
 		if err != nil {
 			return Campaign{}, err
 		}
@@ -144,7 +146,7 @@ func ids(rs []recipient) []int64 {
 // recipient whose copy is over a limit after rendering (content.ErrOverLimit)
 // is skipped and counted, never cut; Render is all-or-nothing per recipient,
 // so such a recipient is skipped on every channel (documented in ADR-0006).
-func enqueue(ctx context.Context, tx pgx.Tx, campaignID string, ch segment.Channel, v content.Validated, rs []recipient) (queued, skipped int, err error) {
+func enqueue(ctx context.Context, tx pgx.Tx, campaignID string, ch segment.Channel, v content.Validated, rs []recipient, now time.Time) (queued, skipped int, err error) {
 	var (
 		userIDs  []int64
 		subjects []*string
@@ -174,10 +176,10 @@ func enqueue(ctx context.Context, tx pgx.Tx, campaignID string, ch segment.Chann
 	if len(userIDs) == 0 {
 		return 0, skipped, nil
 	}
-	tag, err := tx.Exec(ctx, `INSERT INTO messages (campaign_id, user_id, channel, rendered_subject, rendered_body, idempotency_key)
-		SELECT $1::uuid, t.user_id, $2::channel, t.subject, t.body, t.key
+	tag, err := tx.Exec(ctx, `INSERT INTO messages (campaign_id, user_id, channel, rendered_subject, rendered_body, idempotency_key, next_attempt_at)
+		SELECT $1::uuid, t.user_id, $2::channel, t.subject, t.body, t.key, $7::timestamptz
 		FROM unnest($3::bigint[], $4::text[], $5::text[], $6::text[]) AS t(user_id, subject, body, key)
-		ON CONFLICT DO NOTHING`, campaignID, string(ch), userIDs, subjects, bodies, keys)
+		ON CONFLICT DO NOTHING`, campaignID, string(ch), userIDs, subjects, bodies, keys, now)
 	if err != nil {
 		return 0, 0, fmt.Errorf("campaign: enqueue %s: %w", ch, err)
 	}

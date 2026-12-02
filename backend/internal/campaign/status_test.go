@@ -8,9 +8,10 @@ import (
 func TestTransitions_AllPairs(t *testing.T) {
 	all := []Status{StatusDraft, StatusApproved, StatusSending, StatusCompleted, StatusCancelled}
 	allowed := map[[2]Status]bool{
-		{StatusDraft, StatusApproved}:    true,
-		{StatusApproved, StatusSending}:  true,
-		{StatusSending, StatusCompleted}: true,
+		{StatusDraft, StatusApproved}:     true,
+		{StatusApproved, StatusSending}:   true,
+		{StatusApproved, StatusCompleted}: true, // empty audience or every recipient skipped: nothing to send
+		{StatusSending, StatusCompleted}:  true,
 	}
 	for _, from := range all {
 		for _, to := range all {

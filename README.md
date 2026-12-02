@@ -2,7 +2,7 @@
 
 Turns a marketer's natural-language brief into an audience segment plus SMS and email copy using Claude, asks a human to approve, sends through a rate-limited queue to a mock provider, and shows live delivery status.
 
-> Status: Phases 1-5 done (schema, migrations, seed, mock provider, segment DSL and compiler, LLM layer, campaign API with approval into the queue table). The dispatcher/worker, metrics and the frontend are later phases.
+> Status: Phases 1-6 done (schema, migrations, seed, mock provider, segment DSL and compiler, LLM layer, campaign API with approval into the queue table, queue and dispatcher with rate limit, retry, recovery, `/metrics` and live status over SSE). The frontend is the next phase.
 
 ## Architecture (so far)
 - `backend/migrations/`: plain SQL, embedded in the binary and applied by `store.Migrate` (ordered, one transaction per file, advisory-locked).
@@ -16,6 +16,9 @@ Turns a marketer's natural-language brief into an audience segment plus SMS and 
 - `backend/internal/content`: `{{first_name}}` templates, SMS <= 160 and subject <= 80 runes measured worst-case at validation and again after rendering; over limit is an error, never a truncation; `Validated` can only be built by `Validate`.
 - `backend/internal/campaign`: the domain service. `Create` (draft, then one `llm.Segment` call, audience sizes per channel), `StreamContent` / `EditContent` (revisions, always revalidated), `Approve` (one transaction: row lock, content re-validated into a `content.Validated`, audience recomputed with the consent filter, per-recipient render, `ON CONFLICT DO NOTHING`), and the status state machine (`draft -> approved -> sending -> completed`). See [ADR-0006](docs/adr/0006-campaign-api.md).
 - `backend/internal/api` and `backend/cmd/server`: stdlib `net/http` handlers (`POST /campaigns`, `GET /campaigns/{id}`, `POST /campaigns/{id}/content/stream` as SSE, `PUT /campaigns/{id}/content`, `POST /campaigns/{id}/approve`, `GET /healthz`). Strict JSON limits, one `{error:{code,message}}` format with a fixed message per code, no model text in responses or logs. No authentication (known limit).
+- `backend/internal/queue`: every SQL statement that moves a message: `Claim` (one `FOR UPDATE SKIP LOCKED` statement under a lease, attempts bumped at claim), `Record` (fenced by status and attempt number, so a worker that lost its lease cannot overwrite the new owner), `Reap` (expired leases back to the queue or `failed`, recorded as ambiguous), `Release`, `Consent`, and `Sweep` (one idempotent statement that completes campaigns with no queued or sending message left, including empty ones). "Now" always comes from `clock.Clock`.
+- `backend/internal/dispatch`: `Limiter` (burst-1 token bucket per channel), `decide` (the retry table), `Dispatcher` (`RunOnce` = claim, consent re-check, token, send, record; `Run` = workers per channel, lease reaper, completion sweep; shutdown waits for in-flight sends). See [ADR-0007](docs/adr/0007-queue-and-dispatch.md).
+- `backend/internal/metrics`: Prometheus text derived from the database (plus limiter wait and stale drops from the local dispatcher). `GET /campaigns/{id}/events` in `internal/api` is the live status SSE.
 - `backend/internal/clock`: `Clock` interface with real and fake implementations; `within_days` windows read `now` from it.
 
 ## Data model
@@ -39,8 +42,20 @@ curl -s  -XPOST localhost:8080/campaigns/$ID/approve -H 'Content-Type: applicati
 ```
 Errors are `{"error":{"code","message"}}`; an empty audience answers `409 empty_audience` unless the body also has `"allow_empty_audience":true`, and approving a revision that is no longer current answers `409 content_changed`.
 
+## Sending (Phase 6)
+`approve` queues messages; the worker sends them. `SERVER_ROLE=all` (default) runs API and worker in one process, `api` and `worker` split them (a worker serves only `/healthz` and `/metrics`).
+```sh
+curl -sN localhost:8080/campaigns/$ID/events     # SSE: {"status":"sending","total":428,"sms":{"queued":..,"sent":..},...}, closes at completed
+curl -s  localhost:8080/metrics | grep composer_  # Prometheus text, derived from the database
+curl -s  localhost:9090/stats                     # the mock's unique accepted sends equal the sent rows
+```
+- **Rate:** 100 msg/s per channel (`RATE_LIMIT_PER_SEC`), burst 1. Measured with 8 workers per channel on real Postgres: mean **100.0 msg/s** per channel, at most **101-102** sends in any one-second window over repeated runs (scheduler jitter: each send lags its slot by microseconds), **202-204** for SMS and email together. The strict one-second proof is the fake-clock test (exactly 100); the real-time test asserts only an upper bound (<= 105) and logs the numbers.
+- **Retry:** transient/5xx/timeout back off exponentially with jitter, 429 honours `Retry-After` (capped at 5 min) and counts as an attempt, 4xx (422 included) fails at once, a malformed 2xx or our own timeout is retried with the same idempotency key and recorded as `ambiguous`; `MAX_ATTEMPTS` (5) total sends, then `failed`.
+- **Recovery:** a claimed message is leased (`LEASE_SECONDS`); a crashed worker's rows return to the queue and the provider replays the idempotency key instead of sending twice. A campaign with nothing to send completes within a second; a campaign in which every recipient was skipped says so (`all_recipients_skipped`).
+- **Known limits:** one dispatcher process (the rate limiter is in-process, two workers would each allow 100/s); delivery to the provider is exactly-once only through its idempotency key; a message that fails after an ambiguous attempt may have been delivered (`last_error` starts `ambiguous:`).
+
 ## Not built yet
-Queue worker/dispatcher (rate limit, retry), `/metrics`, dashboard SSE, frontend, authentication.
+Frontend, authentication.
 
 ## LLM configuration
 `LLM_MODE` (`mock` default | `anthropic`), `ANTHROPIC_API_KEY` (only read from the environment), `LLM_MODEL` (`claude-sonnet-5-5`), `LLM_MAX_TOKENS` (8192), `LLM_EFFORT` (`medium`), `LLM_TOOL_CHOICE` (`auto` | `forced`), `LLM_TIMEOUT_SECONDS` (60). There is no temperature setting; see ADR-0005. Manual real-API check: `ANTHROPIC_API_KEY=... go test -tags live -run Live -v ./internal/llm` from `backend/`.

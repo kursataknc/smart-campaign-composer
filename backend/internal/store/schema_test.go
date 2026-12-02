@@ -117,3 +117,16 @@ func TestMigration0002_llmCallsAuditColumns(t *testing.T) {
 		}
 	}
 }
+
+func TestSchema_sendingPartialIndexExists(t *testing.T) {
+	pool := testdb.New(t)
+	var def string
+	err := pool.QueryRow(context.Background(), `SELECT indexdef FROM pg_indexes
+		WHERE tablename = 'messages' AND indexname = 'messages_sending_idx'`).Scan(&def)
+	if err != nil {
+		t.Fatalf("messages_sending_idx not found: %v", err)
+	}
+	if !strings.Contains(def, "locked_until") || !strings.Contains(def, "sending") {
+		t.Errorf("index def %q should cover locked_until where status is sending", def)
+	}
+}

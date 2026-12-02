@@ -23,6 +23,15 @@ type LLM struct {
 	Timeout    time.Duration
 }
 
+// EffectiveModel is the model that actually answers: the built-in demo model in
+// mock mode (LLM_MODEL names nothing then), LLM_MODEL otherwise.
+func (c LLM) EffectiveModel() string {
+	if c.Mode == "mock" {
+		return "demo"
+	}
+	return c.Model
+}
+
 // String redacts the key so a configuration can be logged or printed.
 func (c LLM) String() string {
 	key := "unset"
