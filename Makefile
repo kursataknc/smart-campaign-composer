@@ -1,10 +1,25 @@
 # Compatible with GNU Make 3.81 (macOS default): no .ONESHELL, no $(file ...).
 .PHONY: help up down logs test test-scripts test-backend test-frontend frontend-install test-proxy e2e seed scrub-sessions
 
+# Host ports and dev database credentials: environment, then .env, then default
+# (the same values docker compose uses).
+env = $(shell sh scripts/env-get.sh $(1) $(2))
+POSTGRES_PORT := $(call env,POSTGRES_PORT,5432)
+POSTGRES_TEST_PORT := $(call env,POSTGRES_TEST_PORT,5433)
+POSTGRES_USER := $(call env,POSTGRES_USER,composer)
+POSTGRES_PASSWORD := $(call env,POSTGRES_PASSWORD,composer)
+POSTGRES_DB := $(call env,POSTGRES_DB,composer)
+
 help:
 	@echo "make up              start the full stack (docker compose up --build)"
-	@echo "make down            stop the stack and remove volumes"
-	@echo "make test            run backend + frontend tests (no API key needed)"
+	@echo "make down            stop the stack AND DELETE the database volume"
+	@echo "make logs            follow the logs of all services"
+	@echo "make test            script, backend and frontend tests (no API key needed)"
+	@echo "make test-scripts    shell script tests only"
+	@echo "make test-backend    Go tests against a throwaway Postgres"
+	@echo "make test-frontend   vitest (installs npm dependencies when needed)"
+	@echo "make test-proxy      check the nginx image: SSE, limits, headers, recreated backend"
+	@echo "make e2e             full flow through the running stack (make up first)"
 	@echo "make seed            wipe and reseed the dev database (SEED_FORCE=1)"
 	@echo "make scrub-sessions  check ai-sessions/ for secrets and personal data"
 
@@ -17,17 +32,21 @@ down:
 logs:
 	docker compose logs -f
 
-# Filled in as phases land. Tests must never need a real ANTHROPIC_API_KEY.
+# Tests must never need a real ANTHROPIC_API_KEY.
 test: test-scripts test-backend test-frontend
 
 test-scripts:
 	@sh scripts/test-scrub.sh
+	@sh scripts/test-config.sh
 
-TEST_DATABASE_URL ?= postgres://composer:composer@127.0.0.1:5433/postgres?sslmode=disable
+TEST_DATABASE_URL ?= postgres://composer:composer@127.0.0.1:$(POSTGRES_TEST_PORT)/postgres?sslmode=disable
+# Extra flags for go test. -count=1 (no cached results) and, when possible, -race
+# are always added.
+GOTESTFLAGS ?=
 
 test-backend:
 	@docker compose --profile test up -d --wait postgres-test
-	@cd backend && TEST_DATABASE_URL='$(TEST_DATABASE_URL)' go test ./... > ../.test-backend.log 2>&1; s=$$?; tail -40 ../.test-backend.log; exit $$s
+	@race=$$(sh scripts/race-flag.sh) || exit 1; cd backend && TEST_DATABASE_URL='$(TEST_DATABASE_URL)' go test -count=1 $$race $(GOTESTFLAGS) ./... > ../.test-backend.log 2>&1; s=$$?; tail -40 ../.test-backend.log; exit $$s
 
 # Installs dependencies only when node_modules is missing or older than the lockfile.
 frontend-install: frontend/node_modules/.package-lock.json
@@ -47,7 +66,7 @@ test-proxy:
 e2e:
 	@sh scripts/e2e-smoke.sh
 
-DEV_DATABASE_URL ?= postgres://composer:composer@127.0.0.1:5432/composer?sslmode=disable
+DEV_DATABASE_URL ?= postgres://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@127.0.0.1:$(POSTGRES_PORT)/$(POSTGRES_DB)?sslmode=disable
 
 seed:
 	@docker compose up -d --wait postgres

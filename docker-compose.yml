@@ -1,5 +1,5 @@
-# Skeleton. Services are added as each phase lands (see docs/adr and the plan).
-# Final goal: `docker compose up` brings up postgres, migrations+seed, mockprovider, server, frontend.
+# `docker compose up --build` starts postgres, a one-shot migrate+seed job, the mock
+# provider, the API+worker server and the web UI. Host ports are overridable (.env.example).
 services:
   postgres:
     image: postgres:17-alpine
@@ -10,7 +10,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-composer}
       POSTGRES_DB: ${POSTGRES_DB:-composer}
     ports:
-      - "127.0.0.1:5432:5432"  # localhost only; other services use the compose network
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"  # localhost only; other services use the compose network
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -46,14 +46,14 @@ services:
       MOCK_DELAY_MS: ${MOCK_DELAY_MS:-3000}
       MOCK_RETRY_AFTER_SECONDS: ${MOCK_RETRY_AFTER_SECONDS:-1}
     ports:
-      - "127.0.0.1:9090:9090"  # localhost only; other services use the compose network
+      - "127.0.0.1:${MOCK_PORT:-9090}:9090"  # localhost only; other services use the compose network
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9090/healthz >/dev/null || exit 1"]
       interval: 3s
       timeout: 3s
       retries: 20
 
-  # Campaign API (Phase 5) and dispatcher worker (Phase 6). LLM_MODE=mock needs no key; set LLM_MODE=anthropic and ANTHROPIC_API_KEY in .env for Claude.
+  # Campaign API and dispatcher worker. LLM_MODE=mock needs no key; set LLM_MODE=anthropic and ANTHROPIC_API_KEY in .env for Claude.
   server:
     build: ./backend
     command: ["server"]
@@ -68,7 +68,7 @@ services:
       LLM_EFFORT: ${LLM_EFFORT:-medium}
       LLM_TOOL_CHOICE: ${LLM_TOOL_CHOICE:-auto}
       LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-60}
-      # Phase 6 dispatcher. SERVER_ROLE: api | worker | all (default all = API and worker in one process).
+      # Dispatcher. SERVER_ROLE: api | worker | all (default all = API and worker in one process).
       SERVER_ROLE: ${SERVER_ROLE:-all}
       MOCK_PROVIDER_URL: ${MOCK_PROVIDER_URL:-http://mockprovider:9090}
       RATE_LIMIT_PER_SEC: ${RATE_LIMIT_PER_SEC:-100}
@@ -93,14 +93,14 @@ services:
       mockprovider:
         condition: service_healthy
     ports:
-      - "127.0.0.1:8080:8080"  # localhost only; no authentication in this build
+      - "127.0.0.1:${SERVER_PORT:-8080}:8080"  # localhost only; no authentication in this build
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null || exit 1"]
       interval: 3s
       timeout: 3s
       retries: 20
 
-  # Phase 7: the SPA behind nginx. nginx also proxies /api/ to the server, so the
+  # The SPA behind nginx. nginx also proxies /api/ to the server, so the
   # browser needs one origin only (no CORS) and never sees the backend port.
   frontend:
     build: ./frontend
@@ -127,7 +127,7 @@ services:
       POSTGRES_PASSWORD: composer
       POSTGRES_DB: postgres
     ports:
-      - "127.0.0.1:5433:5432"
+      - "127.0.0.1:${POSTGRES_TEST_PORT:-5433}:5432"
     tmpfs:
       - /var/lib/postgresql/data
     healthcheck:
