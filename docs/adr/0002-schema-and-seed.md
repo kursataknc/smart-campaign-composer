@@ -25,3 +25,6 @@ Phase 1 needs a data model that makes the delivery guarantees (no duplicate send
 ## Consequences
 - Reseeding (`SeedAll`) wipes campaigns, messages and LLM calls too, so it is opt-in: `cmd/seed` runs `SeedIfEmpty` by default (a populated database is left alone, serialized by an advisory lock) and only `SEED_FORCE=1` (set by `make seed`) truncates and reloads. This keeps `docker compose up` safe once campaign data exists.
 - Seed timestamps are relative to the run time, so the sample audience stays non-empty whenever you reseed.
+
+## Updated (2026-12-03)
+- The 150-250 figure was an estimate. With the finished seed the sample rule matches about 270 people (seed times are relative to the run, so the number moves). Tests still assert only >= 50.

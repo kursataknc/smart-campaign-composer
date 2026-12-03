@@ -41,3 +41,6 @@ Fake clock: exactly 100 sends per half-open second per channel and 99-100.5 msg/
 - A second Ctrl-C during the grace does nothing (`signal.NotifyContext` keeps capturing until `run` returns).
 - The Phase 5 content stream (`POST /content/stream`) does not listen on the shutdown channel; with a long model call `srv.Shutdown` exceeds its 10 s and the process exits 1.
 - Untested: the SSE write-failure exit, a `Record` failure, `main` wiring (grace exceeded, listen failure, worker role); `composer_message_attempts_total` and `composer_provider_errors_total` have no zero-filled samples before the first attempt.
+
+## Updated (2026-12-03)
+- `make test` now runs with `-race`: mean 100.0 msg/s per channel, 101 in the worst second, 201 combined, inside the range recorded above.

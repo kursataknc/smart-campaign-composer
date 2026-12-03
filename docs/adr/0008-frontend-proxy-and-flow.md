@@ -45,3 +45,6 @@ Phase 7 adds the Vue 3 UI: brief, audience, streamed content, edit and approve, 
 - The parser differs from WHATWG in two inputs the Go server never sends: an event ended by a lone CR at the very end of the stream, and a colon-less `data` line.
 - The counter does not announce crossing the limit through the live region.
 - `segment_missing` is a dead end with a useless Retry, and a failed Reload in `stale` turns the page into the error card.
+
+## Updated (2026-12-03)
+- The known limit "nginx resolves `server` once at start" is **fixed**: nginx re-resolves it through Docker's DNS (`resolver 127.0.0.11`, variable `proxy_pass` with a rewrite that strips `/api`). `make test-proxy` moves the upstream to a new address and checks path and query pass unchanged.

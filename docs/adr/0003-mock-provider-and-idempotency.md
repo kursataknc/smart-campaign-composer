@@ -41,3 +41,7 @@ The dispatcher (Phase 6) must send through an external SMS/email provider that c
 - **SIGTERM during a delayed request** with `MOCK_DELAY_MS` above the 5 s shutdown grace exits with status 1; irrelevant at the default of 3000 ms.
 - **Oversized request bodies:** the mock rejects bodies over 1 MiB with 400 instead of 413. The client treats both as permanent and no real message comes near 1 MiB, so the effect is nil.
 - **`Retry-After` HTTP-date form is not parsed.** Only integer seconds are. A date is read as 0, so the dispatcher falls back to its own backoff and nobody waits indefinitely. The mock never produces the date form, so deferring this to Phase 6 (a "now" source would have to be injected into the client) is safe.
+
+## Updated (2026-12-03)
+- The Phase 6 obligations listed above are met by [ADR-0007](0007-queue-and-dispatch.md): 422 is permanent, backoff honours `Retry-After`, the provider URL is validated at startup, ambiguous outcomes are marked in `last_error`.
+- The mock's host port is now `MOCK_PORT`.
