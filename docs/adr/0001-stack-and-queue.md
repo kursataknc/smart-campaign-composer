@@ -21,3 +21,6 @@ The case allows Go or PHP and leaves database, queue and libraries open. 20% of 
 - Throughput ceiling is lower than a dedicated broker. Acceptable at case scale; to be stated in DECISIONS.md.
 - Rate limiter is an in-process token bucket, so exactly one dispatcher per channel is supported. Horizontal scaling would need a shared budget (documented limitation).
 - Queue behavior must be tested against real Postgres, not mocks.
+
+## Updated (2026-12-03)
+- The throughput ceiling and the single-dispatcher limit are stated in the README ("Known limits") and [ADR-0007](0007-queue-and-dispatch.md); the worker role is selected with `SERVER_ROLE` / `-role`.

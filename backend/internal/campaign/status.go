@@ -24,7 +24,7 @@ var ErrInvalidTransition = errors.New("invalid campaign status transition")
 
 // allowed is the only definition of the state machine. draft -> approved is
 // written by this package; approved -> sending -> completed by the dispatcher
-// (Phase 6). cancelled has no transition yet.
+// (queue). cancelled has no transition yet.
 //
 // approved -> completed exists for a campaign with nothing to send (empty
 // audience, or every recipient skipped before sending): see queue.Sweep.

@@ -1,101 +1,277 @@
 # Smart Campaign Composer
 
-Turns a marketer's natural-language brief into an audience segment plus SMS and email copy using Claude, asks a human to approve, sends through a rate-limited queue to a mock provider, and shows live delivery status.
+A marketer writes one sentence. Claude turns it into an audience rule and into SMS and email copy, a human reviews and approves, the messages go through a rate-limited Postgres queue to a mock provider, and a live panel shows delivery. No real person is ever contacted: the users are seeded fakes and the provider is a mock.
 
-> Status: Phases 1-7 done (schema, migrations, seed, mock provider, segment DSL and compiler, LLM layer, campaign API with approval into the queue table, queue and dispatcher with rate limit, retry, recovery, `/metrics` and live status over SSE, and the Vue frontend behind an nginx proxy).
+Go backend, Vue 3 frontend, Postgres as database and queue, everything in Docker Compose.
 
-## Architecture (so far)
-- `backend/migrations/`: plain SQL, embedded in the binary and applied by `store.Migrate` (ordered, one transaction per file, advisory-locked).
-- `backend/internal/seeddata`: pure, deterministic fake data generator (`Generate(Config{Users, Seed, Now})`).
-- `backend/internal/store`: migration runner and `SeedAll` (truncate + `CopyFrom`, repeatable).
-- `backend/cmd/seed`: migrates, then seeds; `docker compose up` runs it as a one-shot `seed` service.
-- `backend/internal/provider`: the `Sender` interface (`Send(ctx, Message) (Result, error)`), classified errors (`KindTransient`, `KindRateLimited`, `KindPermanent`), a real `HTTPSender` and an in-process `Fake`; one contract suite runs against both.
-- `backend/internal/provider/mockserver` and `backend/cmd/mockprovider`: the fake SMS/email provider. It injects 429 with `Retry-After`, 5xx and slow responses from a seeded, order-independent draw, and replays the first result for a repeated `Idempotency-Key`. See [ADR-0003](docs/adr/0003-mock-provider-and-idempotency.md).
-- `backend/internal/segment`: the segment DSL. `Parse` (size, nesting and duplicate/unknown-key limits) -> `Validate` (one allowlist table of fields, operators, relations, enums; depth, node and value limits) -> `Compile(node, channel, clock)` to `{SQL, Args}`: fixed text plus `$n` only, with the channel consent filter always wrapped around the whole tree. `JSONSchema()` generates the closed schema the LLM tool uses; `Marshal` re-encodes the parsed tree (that, not model text, is what is stored); `CheckCatalog` rejects city/language/category values that do not exist in the data (so `İstanbul` is a visible error, not an empty audience). See [ADR-0004](docs/adr/0004-segment-dsl-and-compiler.md).
-- `backend/internal/llm`: `Service` turns a brief into a validated segment rule (`Segment`) and into streamed SMS/email copy (`StreamContent`, previews then exactly one validated `final` event). Policy lives once in the service (JSON-quoted brief, parse/validate/catalog check, ONE repair call, `max_tokens` and refusal are terminal, every call audited in `llm_calls`); the transport is the one-method `Model` interface with a real `AnthropicModel`, a scripted `FakeModel` and a demo model for `LLM_MODE=mock` (default, no key needed). Eval fixtures are in `backend/testdata/llm`; a real-API check sits behind `-tags live` and never runs in `make test`. See [ADR-0005](docs/adr/0005-llm-layer.md).
-- `backend/internal/content`: `{{first_name}}` templates, SMS <= 160 and subject <= 80 runes measured worst-case at validation and again after rendering; over limit is an error, never a truncation; `Validated` can only be built by `Validate`.
-- `backend/internal/campaign`: the domain service. `Create` (draft, then one `llm.Segment` call, audience sizes per channel), `StreamContent` / `EditContent` (revisions, always revalidated), `Approve` (one transaction: row lock, content re-validated into a `content.Validated`, audience recomputed with the consent filter, per-recipient render, `ON CONFLICT DO NOTHING`), and the status state machine (`draft -> approved -> sending -> completed`). See [ADR-0006](docs/adr/0006-campaign-api.md).
-- `backend/internal/api` and `backend/cmd/server`: stdlib `net/http` handlers (`POST /campaigns`, `GET /campaigns/{id}`, `POST /campaigns/{id}/content/stream` as SSE, `PUT /campaigns/{id}/content`, `POST /campaigns/{id}/approve`, `GET /healthz`). Strict JSON limits, one `{error:{code,message}}` format with a fixed message per code, no model text in responses or logs. No authentication (known limit).
-- `backend/internal/queue`: every SQL statement that moves a message: `Claim` (one `FOR UPDATE SKIP LOCKED` statement under a lease, attempts bumped at claim), `Record` (fenced by status and attempt number, so a worker that lost its lease cannot overwrite the new owner), `Reap` (expired leases back to the queue or `failed`, recorded as ambiguous), `Release`, `Consent`, and `Sweep` (one idempotent statement that completes campaigns with no queued or sending message left, including empty ones). "Now" always comes from `clock.Clock`.
-- `backend/internal/dispatch`: `Limiter` (burst-1 token bucket per channel), `decide` (the retry table), `Dispatcher` (`RunOnce` = claim, consent re-check, token, send, record; `Run` = workers per channel, lease reaper, completion sweep; shutdown waits for in-flight sends). See [ADR-0007](docs/adr/0007-queue-and-dispatch.md).
-- `backend/internal/metrics`: Prometheus text derived from the database (plus limiter wait and stale drops from the local dispatcher). `GET /campaigns/{id}/events` in `internal/api` is the live status SSE.
-- `frontend/`: Vue 3 + Vite + TypeScript + Pinia. `src/flow/machine.ts` is a pure state machine (one `canApprove` decides the Approve button); `src/sse/` is a fetch + ReadableStream SSE parser (the content stream is a POST); `src/stores/live.ts` wraps `EventSource` for the delivery panel; `src/lib/runes.ts` counts Unicode code points like the backend. nginx (`frontend/nginx/`) serves the build and proxies `/api/` to the server with SSE unbuffered, so the browser needs one origin and no CORS. See [ADR-0008](docs/adr/0008-frontend-proxy-and-flow.md).
-- `backend/internal/clock`: `Clock` interface with real and fake implementations; `within_days` windows read `now` from it.
+- [Run it](#run-it-in-five-minutes) · [Two-minute tour](#two-minute-tour) · [Architecture](#architecture) · [Reliability](#reliability-guarantees-and-their-proof) · [LLM output is untrusted](#llm-output-is-untrusted) · [Tests](#tests) · [Known limits](#known-limits)
+- Decisions: [DECISIONS.md](DECISIONS.md) and [docs/adr/](docs/adr/) · Case brief: [docs/CASE.md](docs/CASE.md) · How AI was used and checked: [ai-sessions/](ai-sessions/)
 
-## Data model
-`users` and per-channel `channel_consents` (sms/email, granted/revoked), `orders`, `cart_events`; `campaigns` with revisioned `campaign_contents` and `llm_calls`; `messages` (the Postgres-backed queue, `UNIQUE(campaign_id, user_id, channel)` plus a unique idempotency key) and `message_attempts`. Details in [ADR-0002](docs/adr/0002-schema-and-seed.md).
+## Run it in five minutes
 
-## Mock provider
-`docker compose up mockprovider` serves on `127.0.0.1:9090` (`POST /v1/sms`, `POST /v1/email`, `GET /healthz`, `GET /stats`). Every send needs an `Idempotency-Key`:
+You need Docker with Docker Compose v2. No API key, no Go, no Node.
+
 ```sh
-curl -si -XPOST localhost:9090/v1/sms -H 'Idempotency-Key: demo-1' -d '{"to":"+905551112233","body":"hi"}'
-curl -s localhost:9090/stats    # unique accepted sends, replays, injected faults
+cp .env.example .env
+docker compose up --build        # add -d --wait to run in the background
 ```
-Run it twice with the same key and the second answer carries `Idempotent-Replay: true` with the same `message_id`. Fault behavior is tuned by `MOCK_SEED`, `MOCK_RATE_LIMIT_RATE`, `MOCK_SERVER_ERROR_RATE`, `MOCK_DELAY_RATE`, `MOCK_DELAY_MS` and `MOCK_RETRY_AFTER_SECONDS` (see `.env.example`); the same seed gives the same faults for the same keys and attempts.
 
-## Campaign API (Phase 5)
-With the stack up (`docker compose up --build`, mock LLM by default):
+Open <http://localhost:8081>. The first start builds the images, creates the schema and seeds 5000 fake users.
+
+| What | Where |
+|---|---|
+| Web UI | <http://localhost:8081> |
+| API | <http://localhost:8080> (`/healthz`, `/metrics`) |
+| Mock provider | <http://localhost:9090> (`/healthz`, `/stats`) |
+| Postgres | `localhost:5432` (user, password and database `composer`) |
+
+All ports are bound to `127.0.0.1`. If one is taken, change `FRONTEND_PORT`, `SERVER_PORT`, `MOCK_PORT` or `POSTGRES_PORT` in `.env`.
+
+`docker compose stop` stops the stack and keeps the data. **`make down` also deletes the database volume.**
+
+### Mock mode and real Claude
+
+The default, `LLM_MODE=mock`, uses a built-in fake model. **It ignores the brief** and always returns the same rule (Istanbul, added to cart in 30 days, no order in 30 days) and the same Turkish copy. It exists so the whole flow can be run and tested without a key. The UI says "Demo mode".
+
+To use Claude, put this in `.env` and run `docker compose up -d` again:
+
+```sh
+ANTHROPIC_API_KEY=your-key
+LLM_MODE=anthropic
+```
+
+The model is `claude-sonnet-5-5` unless `LLM_MODEL` says otherwise. Real calls cost money and **there is no authentication**: keep the ports on localhost.
+
+## Two-minute tour
+
+1. Open <http://localhost:8081>, press **Use the example brief**, then **Create campaign**. The brief is Turkish: *"Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun."*
+2. **Audience:** about 270 people (it depends on when the database was seeded), the number reachable by SMS and by email, the rule in words, and the raw JSON rule. Consent is not in the rule: the backend adds it.
+3. **Generate content:** the copy streams in. Only the final, validated version can be edited or approved. Try typing past 160 characters or adding `{{city}}`.
+4. **Approve and send:** the live panel fills while the queue drains at just under 100 messages per second per channel. The mock answers some sends with 429, 500 or a slow response, and they are retried.
+5. Look behind it (with your own ports if you changed them):
+
+```sh
+curl -s localhost:8080/healthz          # {"status":"ok"}
+curl -s localhost:8080/metrics | grep composer_
+curl -s localhost:9090/stats            # unique accepted sends = rows marked sent; injected faults
+```
+
+The same flow from the command line:
+
 ```sh
 ID=$(curl -s -XPOST localhost:8080/campaigns -H 'Content-Type: application/json' \
-  -d '{"brief":"Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul kullanıcılarına %30 indirim hatırlatması gönder."}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["id"])')
-curl -sN -XPOST localhost:8080/campaigns/$ID/content/stream     # SSE: preview..., final
-curl -s  -XPOST localhost:8080/campaigns/$ID/approve -H 'Content-Type: application/json' -d '{"revision":1}'   # queues messages; a retry returns the same result
+  -d '{"brief":"Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul kullanıcılarına %30 indirim hatırlatması gönder."}' \
+  | sed -n 's/^{"id":"\([^"]*\)".*/\1/p')
+curl -sN -XPOST localhost:8080/campaigns/$ID/content/stream     # preview events, then one final
+curl -s  -XPOST localhost:8080/campaigns/$ID/approve -H 'Content-Type: application/json' -d '{"revision":1}'
+curl -sN localhost:8080/campaigns/$ID/events                    # live status until completed
 ```
-Errors are `{"error":{"code","message"}}`; an empty audience answers `409 empty_audience` unless the body also has `"allow_empty_audience":true`, and approving a revision that is no longer current answers `409 content_changed`.
 
-## Sending (Phase 6)
-`approve` queues messages; the worker sends them. `SERVER_ROLE=all` (default) runs API and worker in one process, `api` and `worker` split them (a worker serves only `/healthz` and `/metrics`).
-```sh
-curl -sN localhost:8080/campaigns/$ID/events     # SSE: {"status":"sending","total":428,"sms":{"queued":..,"sent":..},...}, closes at completed
-curl -s  localhost:8080/metrics | grep composer_  # Prometheus text, derived from the database
-curl -s  localhost:9090/stats                     # the mock's unique accepted sends equal the sent rows
-```
-- **Rate:** 100 msg/s per channel (`RATE_LIMIT_PER_SEC`), burst 1. Measured with 8 workers per channel on real Postgres: mean **100.0 msg/s** per channel, at most **101-102** sends in any one-second window over repeated runs (scheduler jitter: each send lags its slot by microseconds), **202-204** for SMS and email together. The strict one-second proof is the fake-clock test (exactly 100); the real-time test asserts only an upper bound (<= 105) and logs the numbers.
-- **Retry:** transient/5xx/timeout back off exponentially with jitter, 429 honours `Retry-After` (capped at 5 min) and counts as an attempt, 4xx (422 included) fails at once, a malformed 2xx or our own timeout is retried with the same idempotency key and recorded as `ambiguous`; `MAX_ATTEMPTS` (5) total sends, then `failed`.
-- **Recovery:** a claimed message is leased (`LEASE_SECONDS`); a crashed worker's rows return to the queue and the provider replays the idempotency key instead of sending twice. A campaign with nothing to send completes within a second; a campaign in which every recipient was skipped says so (`all_recipients_skipped`).
-- **Known limits:** one dispatcher process (the rate limiter is in-process, two workers would each allow 100/s); delivery to the provider is exactly-once only through its idempotency key; a message that fails after an ambiguous attempt may have been delivered (`last_error` starts `ambiguous:`).
+Errors look like `{"error":{"code","message"}}`. While the campaign is a draft, approving a revision that is no longer current answers `409 content_changed`. Once approved, approving again returns the stored result, whatever revision is named; an empty audience answers `409 empty_audience` unless the body adds `"allow_empty_audience":true`.
 
-## Frontend (Phase 7)
-`make up` (or `docker compose up --build`) then open http://localhost:8081 (`FRONTEND_PORT`). The default `LLM_MODE=mock` needs no key and shows a "Demo mode" badge. Flow: describe the campaign (English or Turkish) -> audience (size, per-channel reach, rule summary and raw rule) -> content streams in -> edit and approve -> live delivery. A page can be reopened at `/c/<id>`; the last campaign id is remembered in this browser.
-```sh
-cd frontend && npm install && npm run dev   # dev server on :5173, proxies /api to 127.0.0.1:8080 (docker compose up server)
-make test-frontend                           # vitest: parser, runes, error mapping, stores, every screen state (no key, no network)
-make test-proxy                              # builds the real nginx image behind a fake slow SSE upstream
-make e2e                                     # the whole flow through the proxy with curl (stack must be up)
-```
-Screens (dark theme shown; light follows the OS):
+## Screens
+
+Dark theme shown; light follows the operating system.
 
 | Brief | Audience |
 |---|---|
 | ![brief](docs/screenshots/01-brief.png) | ![audience](docs/screenshots/02-audience.png) |
-| **Review and approve** | **Over the limit (counter, variable warning)** |
+| **Review and approve** | **Over the limit and an unknown variable** |
 | ![review](docs/screenshots/03-review.png) | ![over limit](docs/screenshots/05-over-limit.png) |
 
 ![delivery](docs/screenshots/04-delivery-completed.png)
 
 A short recording of the whole flow: [docs/screenshots/demo.mp4](docs/screenshots/demo.mp4).
 
-- **Characters** are Unicode code points (`Array.from`), the same as the backend's rune count: `😀` is 1, `İ` and composed `ş` are 1, their decomposed forms (NFD) are 2. A shared fixture (`backend/testdata/runes.json`) is read by a Go test and by vitest. SMS <= 160 and subject <= 80, measured after `{{first_name}}` is filled in; the counter counts it as 10 (its fallback), the server has the last word and its message is shown inline.
-- **Safety:** no `v-html` anywhere (a test scans the source), CSP `default-src 'self'`, Approve only ever sends the stored revision, a stale revision shows "content changed" with Reload.
-- **Known limits** (details in ADR-0008): no campaign list (only the last id is remembered), a refresh during content streaming loses the stream, the first-name length is estimated, no authentication.
-- **Next step:** expose `max_first_name_runes` (the longest first name in the audience) in the segment response so the counter can be exact instead of an estimate.
+## Architecture
 
-## Not built yet
-Authentication, a campaign list.
-
-## LLM configuration
-`LLM_MODE` (`mock` default | `anthropic`), `ANTHROPIC_API_KEY` (only read from the environment), `LLM_MODEL` (`claude-sonnet-5-5`), `LLM_MAX_TOKENS` (8192), `LLM_EFFORT` (`medium`), `LLM_TOOL_CHOICE` (`auto` | `forced`), `LLM_TIMEOUT_SECONDS` (60). There is no temperature setting; see ADR-0005. Manual real-API check: `ANTHROPIC_API_KEY=... go test -tags live -run Live -v ./internal/llm` from `backend/`.
-
-## Quick start (target)
-```sh
-cp .env.example .env     # leave ANTHROPIC_API_KEY empty to use the mock LLM
-docker compose up --build        # UI on http://localhost:8081, API on 127.0.0.1:8080
-make test            # scripts, backend (throwaway Postgres, compose profile `test`) and frontend tests
-make seed            # reseed the dev database
+```mermaid
+flowchart LR
+  B[Browser] -->|"/ and /api/"| N[nginx<br/>Vue build + proxy]
+  N --> A[API<br/>Go net/http]
+  A -->|brief| L[LLM service<br/>Claude or fake]
+  A --> P[(Postgres<br/>data + queue)]
+  W[Dispatcher<br/>workers, rate limiter] --> P
+  W -->|"Idempotency-Key"| M[Mock SMS/email<br/>provider]
 ```
 
-## Docs
-- [DECISIONS.md](DECISIONS.md): key decisions and reasons
-- [docs/adr/](docs/adr/): full decision records
-- [docs/CASE.md](docs/CASE.md): the case brief
-- [ai-sessions/](ai-sessions/): scrubbed Claude session exports and an index of how AI output was verified
+API and dispatcher are one binary (`SERVER_ROLE=all`); they can also run apart (`api`, `worker`).
+
+```mermaid
+sequenceDiagram
+  actor U as Marketer
+  participant API
+  participant LLM
+  participant DB as Postgres
+  participant W as Dispatcher
+  participant Pr as Provider
+  U->>API: POST /campaigns (brief)
+  API->>LLM: one tool call (plus at most one repair)
+  API->>API: parse, allowlist, catalog check
+  API->>DB: store the re-encoded rule, count the audience
+  U->>API: POST .../content/stream (SSE)
+  API->>LLM: stream copy
+  API->>DB: store a validated revision
+  U->>API: POST .../approve {"revision": N}
+  API->>DB: one transaction: lock, re-validate, recompute audience, insert messages
+  W->>DB: claim (SKIP LOCKED) under a lease
+  W->>DB: consent still granted?
+  W->>Pr: send with an idempotency key
+  W->>DB: record result (fenced by attempt number)
+  U->>API: GET .../events (SSE) until completed
+```
+
+### Project layout
+
+| Path | Contents |
+|---|---|
+| `backend/cmd/` | `server` (API and worker), `mockprovider`, `seed` |
+| `backend/internal/segment` | the audience rule DSL: parse, validate against an allowlist, compile to parameterized SQL |
+| `backend/internal/llm` | all model policy; the transport is a one-method interface with Anthropic, fake and demo implementations |
+| `backend/internal/content` | `{{first_name}}` templates and length limits |
+| `backend/internal/campaign`, `api` | domain service, approval transaction, HTTP and SSE |
+| `backend/internal/queue`, `dispatch` | claims, leases, retry table, rate limiter, completion |
+| `backend/internal/provider` | `Sender` interface, HTTP sender, fake, mock server |
+| `backend/internal/store`, `seeddata`, `migrations/` | SQL migrations and deterministic fake data |
+| `backend/internal/metrics`, `clock`, `config`, `testdb` | Prometheus text, injectable time, environment, test databases |
+| `frontend/` | Vue 3 + TypeScript + Pinia; `nginx/` serves the build and proxies `/api/` |
+| `scripts/` | scrub, configuration, proxy and end-to-end checks |
+
+Data: `users`, per-channel `channel_consents`, `orders`, `cart_events`; `campaigns` with revisioned `campaign_contents` and an `llm_calls` audit; `messages` (the queue, `UNIQUE(campaign_id, user_id, channel)` and a unique idempotency key) with `message_attempts`.
+
+## Reliability guarantees and their proof
+
+Queue behaviour is tested against real Postgres, never a mock.
+
+| Guarantee | How | Tests |
+|---|---|---|
+| One person gets one message per campaign and channel | unique constraint, `ON CONFLICT DO NOTHING`, approval locks the campaign row | `TestSchema_messagesUniquePerCampaignUserChannel`, `TestApprove_ConcurrentDouble`, `TestApprove_Twice_IsIdempotent` |
+| Two workers never send the same row | one-statement `FOR UPDATE SKIP LOCKED` claim under a lease | `TestClaim_ConcurrentWorkersNeverShareARow`, `TestClaim_SkipsRowsLockedByAnotherTransaction` |
+| A retry after an ambiguous failure does not send twice | the same `Idempotency-Key`; the provider replays | `TestHTTPAgainstMock_ambiguousTimeoutThenRetryIsOneSend`, `TestServer_sameKeyReplays` |
+| A crashed worker loses nothing | the lease expires, the row is requeued; late results are dropped | `TestDispatch_CrashedWorkerIsRecovered`, `TestReap_RequeuesThenFailsAtMaxAttempts`, `TestRecord_StaleClaimIsDropped` |
+| Shutdown does not strand messages | stop claiming, finish in-flight sends | `TestRun_ShutdownStopsClaimingAndWaitsForInflightSends`, `TestDispatch_CancelBetweenClaimAndConsentReleasesTheMessage` |
+| At most 100 messages per second per channel | burst-1 token bucket taken right before the send, plus a cap on actual send times per 1.02 s | `TestRate_FakeClockCeilingPerChannel`, `TestLimiter_LateWakersDoNotExceedTheCeiling`, `TestRate_RealTimeCeiling` |
+| Nobody is contacted without consent | the compiler wraps every rule in the consent filter; consent is checked again at send time | `TestCompile_consentWrapsWholeTree`, `TestRevokedNeverSelected`, `TestApprove_ConsentRevokedAfterPreview`, `TestDispatch_ConsentRevokedAfterApprovalIsSkipped` |
+| Only text a human saw is sent | approval names the revision | `TestApprove_PinsTheRevisionTheHumanSaw` |
+
+**Measured rate** (real clock, 8 workers per channel, real Postgres, 350 messages per channel): about 98 msg/s per channel on the development Mac and 88-98 on a 2-CPU Linux container under load, never more than 100 in any one-second window (200 for both channels together). The limiter paces with slots and also caps actual send times, so a stalled process cannot send a burst when it wakes. What it cannot cover is a pause of more than 20 ms between admitting a send and making it.
+
+**Retry:** 5xx, network errors and timeouts back off exponentially with jitter; 429 honours `Retry-After` (capped at 5 minutes) and counts as an attempt; other 4xx fail at once; after `MAX_ATTEMPTS` (5) sends the message is `failed`. An outcome that may have been delivered is marked `ambiguous:` in `last_error`. Details in [ADR-0007](docs/adr/0007-queue-and-dispatch.md).
+
+## LLM output is untrusted
+
+A brief can carry a prompt injection, and a model can be wrong. Nothing it returns is used as received.
+
+1. **No SQL from the model.** It fills a JSON rule through one tool. The rule is parsed (size, depth, duplicate and unknown keys), validated against one allowlist of fields, operators and relations, checked against the values that exist in the data, and compiled to fixed SQL with `$n` parameters only. What is stored is the re-encoded parsed tree. (`TestSegment_InjectionBriefCannotProduceSQL`, `TestInjectionCorpusOnRealDB`, [ADR-0004](docs/adr/0004-segment-dsl-and-compiler.md))
+2. **One repair, then an error.** An invalid answer gets exactly one repair call with the errors. `max_tokens` and refusals are never parsed. (`TestSegment_InvalidTwiceStopsAtTwoCalls`, `TestSegment_MaxTokensNeverUsesPartialJSON`)
+3. **Limits are enforced, never by cutting.** SMS 160 and email subject 80 characters, measured with the longest first name in the audience and again for each recipient; control characters in a subject are rejected. (`TestRender_OverLimitIsErrorNotTruncated`, `TestStream_OverLimitTwiceIsErrorEvent`)
+4. **The browser treats it as text.** No `v-html`, a strict CSP, previews cannot be approved.
+5. **Every call is audited** in `llm_calls`; a call that cannot be recorded fails. The API key is never logged.
+
+Characters are Unicode code points (`İ` is 1, a decomposed `ş` is 2), the same in Go and in the browser through one shared fixture. They are not GSM-7/UCS-2 SMS segments. The browser counter counts `{{first_name}}` as 10; the server has the last word.
+
+### What the real model did
+
+Both prompts and the tool path were run against `claude-haiku-5-5` (`LLM_MAX_TOKENS=2048`), the cheap choice for a check: one full flow (brief, rule, copy, approval, 444 of 444 messages sent) and 10 sample briefs for the audience step.
+
+- Of 11 audience requests, **3 first answers were invalid**: the rule came wrapped in a `"rule"` key. The one repair call fixed 2. The third failed visibly (`llm_invalid_output`): its brief asked for people who *viewed* products, which the rule language cannot express.
+- No truncation or refusal. 15 model calls cost about **$0.003** at list price.
+- This is a small sample, not a quality measurement. The wrapper is rejected rather than silently unwrapped. In earlier manual runs the default `claude-sonnet-5-5` passed on the first attempt each time ([ADR-0006](docs/adr/0006-campaign-api.md)).
+
+Repeatable manual check: `cd backend && ANTHROPIC_API_KEY=... go test -count=1 -tags live -run Live -v ./internal/llm`. It never runs in `make test` or CI.
+
+## Tests
+
+`make test` needs, besides Docker:
+
+- **Go 1.27**, **Node** `^22.22.2`, `^24.15` or `>=26`, GNU Make, and a Compose that supports `up --wait`
+- a C compiler for the race detector (Xcode command line tools or `build-essential`); without one the Go tests still run, with a warning and without `-race`
+
+| Command | What it does |
+|---|---|
+| `make test` | script checks, Go tests (`-count=1 -race`) against a throwaway Postgres, vitest (installs npm packages first) |
+| `make test-proxy` | builds the nginx image and checks it in front of a fake upstream: SSE timing, body limits, headers, SPA routes, a recreated backend |
+| `make e2e` | the whole flow with curl through the running stack |
+| `make seed` | **wipes** and reseeds the dev database |
+
+No test needs an API key. After dependencies are downloaded no test needs the internet either: the Go and vitest suites were run on a network with no route out.
+
+The database is never mocked, because the guarantees above *are* database behaviour. The model, the provider and the clock are interfaces with fakes.
+
+**CI** ([.github/workflows/ci.yml](.github/workflows/ci.yml)): gofmt, vet, `go test -race` with a Postgres service, frontend type check, tests and build, scrub checks, and a Compose end-to-end job. It passes `actionlint` and its steps were run by hand; **it has not run on a GitHub runner**, because the repository has no remote yet.
+
+## Configuration
+
+Set in `.env`. Defaults work with no changes.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `LLM_MODE` | `mock` | `mock` or `anthropic` |
+| `ANTHROPIC_API_KEY` | empty | read only from the environment |
+| `LLM_MODEL` | `claude-sonnet-5-5` | |
+| `LLM_MAX_TOKENS` | `8192` | per call, thinking included |
+| `LLM_EFFORT` | `medium` | `low` to `max`; there is no temperature setting |
+| `LLM_TOOL_CHOICE` | `auto` | `forced` only for models that accept it |
+| `LLM_TIMEOUT_SECONDS` | `60` | above about 85 the create request can time out first |
+| `FRONTEND_PORT`, `SERVER_PORT`, `MOCK_PORT`, `POSTGRES_PORT`, `POSTGRES_TEST_PORT` | `8081`, `8080`, `9090`, `5432`, `5433` | host ports |
+| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | `composer` | dev database |
+| `DATABASE_URL` | | read by the binaries when run outside Compose (use `127.0.0.1` as host); Compose builds its own |
+| `TEST_DATABASE_URL` | built from `POSTGRES_TEST_PORT` | point tests at another server; environment only, not `.env` |
+| `SERVER_ADDR` | `:8080` | listen address; Compose expects 8080 inside the container, change `SERVER_PORT` instead |
+| `SERVER_ROLE` | `all` | `api`, `worker` or `all` |
+| `MOCK_PROVIDER_URL` | `http://mockprovider:9090` | required for `worker` and `all`; the default comes from Compose |
+| `MOCK_PROVIDER_ADDR` | `:9090` | mock listen address; Compose expects 9090 inside the container |
+| `RATE_LIMIT_PER_SEC` | `100` | per channel, per process |
+| `MAX_ATTEMPTS` | `5` | total sends per message |
+| `WORKERS_PER_CHANNEL` | `8` | |
+| `LEASE_SECONDS` | `60` | how long a claimed message is owned |
+| `SEND_TIMEOUT_SECONDS` | `10` | |
+| `BACKOFF_BASE_MS`, `BACKOFF_MAX_SECONDS` | `500`, `60` | retry wait |
+| `IDLE_POLL_MS` | `200` | queue poll when empty |
+| `SHUTDOWN_GRACE_SECONDS` | `15` | plus 10 s for HTTP must fit in Compose's 30 s `stop_grace_period` |
+| `EVENTS_INTERVAL_MS` | `500` | live status refresh |
+| `JITTER_SEED` | `0` | non-zero for reproducible retry jitter |
+| `SEED_USERS`, `SEED_RNG` | `5000`, `42` | fake data size and seed |
+| `SEED_FORCE` | empty | `1` wipes and reseeds on **every** `docker compose up` while set, so remove it afterwards; otherwise a populated database is left alone |
+| `MOCK_SEED` | `1` | the same seed gives the same faults |
+| `MOCK_RATE_LIMIT_RATE`, `MOCK_SERVER_ERROR_RATE`, `MOCK_DELAY_RATE` | `0.03`, `0.05`, `0.05` | fault probabilities |
+| `MOCK_DELAY_MS`, `MOCK_RETRY_AFTER_SECONDS` | `3000`, `1` | |
+
+## Known limits
+
+Chosen scope, not accidents. Each ADR has its full list.
+
+**Scale and delivery**
+- **One dispatcher process.** The rate limiter is in-process: two workers would send 200 per second per channel ([ADR-0007](docs/adr/0007-queue-and-dispatch.md)).
+- Delivery is exactly-once only through the provider's idempotency key. A message that fails after an ambiguous attempt may have arrived.
+- No dead-letter view or manual retry of failed messages.
+- The audience is held in memory at approval: fine for tens of thousands, not millions ([ADR-0006](docs/adr/0006-campaign-api.md)).
+- Stopping the server while content is streaming ends in exit code 1; if the port cannot be bound at start, claimed messages wait for their lease.
+
+**Security**
+- **No authentication, no request rate limit, no Host/Origin check.** With a real key, anyone who reaches the API can spend money ([ADR-0006](docs/adr/0006-campaign-api.md)).
+- Bidi and zero-width characters in names and edits are not stripped; catalog values go into the prompt unquoted ([ADR-0005](docs/adr/0005-llm-layer.md)).
+
+**Product**
+- "Added to cart and did not buy" means: a cart event in the window and no order in the window, not "no order after that event" ([ADR-0004](docs/adr/0004-segment-dsl-and-compiler.md)). Product views cannot be targeted.
+- Lengths are code points, not SMS segments.
+- Nothing stops two campaigns from sending the same person the same text.
+- No campaign list: only the last campaign id is remembered in the browser. A refresh during streaming loses the stream.
+- Not built: scheduled sending, A/B variants, per-recipient language.
+- Smaller UI items are listed in [ADR-0008](docs/adr/0008-frontend-proxy-and-flow.md).
+
+## With more time
+
+1. Authentication and a limit on model-calling requests, before anything is exposed.
+2. A shared rate budget (Postgres or Redis) so more than one dispatcher can run.
+3. A GSM-7/UCS-2 segment counter, since Turkish letters change SMS cost.
+4. An evaluation set run against the real model, to measure the repair rate instead of sampling it, and `strict` tool schemas to remove the wrapper failure.
+5. `max_first_name_runes` in the API so the browser counter is exact.
+6. A campaign list, a view of failed messages with manual retry, and scheduled sending.
+7. Browser end-to-end tests, and the CI run on a real runner.
+
+## Verified from a clean clone
+
+Verified on 2026-12-03 from a fresh clone at commit `82c19d0` (only documentation changed after it), with no API key and new volumes: `docker compose build --pull --no-cache` (35 s) and `up --wait` (12 s), `/healthz`, `make e2e` (428 of 428 sent), `make test-proxy`, `make test` with empty Go and npm caches (67 s) and `make seed`. The tour's commands, and a run with the default ports occupied and others set in `.env`, were checked in the same way at the earlier commit `31ede55`. The Docker base images were already cached, so a first download is not in these times.
+
+With: macOS (Darwin 27.3.0, OrbStack), Docker 29.8.2, Compose 5.5.0, Go 1.27.4, Node 26.14.0, npm 11.21.3, GNU Make 3.81. Not verified: Windows, Docker Desktop, and the CI workflow on a GitHub runner.

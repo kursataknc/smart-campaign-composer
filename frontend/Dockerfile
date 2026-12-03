@@ -1,7 +1,7 @@
 # Stage 1: build the SPA. The type check runs as part of the build.
 FROM node:22-alpine AS build
 WORKDIR /app
-COPY package.json package-lock.json ./
+COPY package.json package-lock.json .npmrc ./
 RUN npm ci --no-audit --no-fund
 COPY . .
 RUN npm run build

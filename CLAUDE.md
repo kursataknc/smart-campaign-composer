@@ -5,15 +5,18 @@ Turns a marketer's natural-language brief into an audience segment plus SMS and 
 Conversation with the owner is in Turkish. Code, comments, commit messages, README and DECISIONS are in English.
 
 ## Commands
-- `make up` / `make down`: full stack via docker compose (postgres, mock provider, server, frontend)
-- `make test`: all tests, no real API key needed
+- `make up`: full stack via docker compose (postgres, seed, mock provider, server, frontend); `make down` stops it **and deletes the database volume** (`docker compose stop` keeps it)
+- `make test`: script, backend (`-count=1`, `-race` when a C compiler works) and frontend tests; no API key needed
+- `make test-proxy`: the nginx image (SSE, limits, headers, recreated backend); `make e2e`: full flow against the running stack
 - `make seed`: reseed fake users
 - `make scrub-sessions`: scan `ai-sessions/` for secrets/PII (must be clean before commit)
 - Makefile must stay GNU Make 3.81 compatible (macOS).
+- Host ports come from the environment or `.env` (`scripts/env-get.sh`); never hardcode them in compose, Make or scripts.
 
 ## Layout (monorepo)
-- `backend/` Go: `cmd/{server,mockprovider,seed}`, `internal/{llm,segment,content,campaign,queue,dispatch,provider,store,api,clock,config,seeddata}`, `migrations/`, `testdata/llm/`
-- `frontend/` Vue 3 + Vite + TypeScript + Pinia + vitest
+- `backend/` Go: `cmd/{server,mockprovider,seed}`, `internal/{llm,segment,content,campaign,queue,dispatch,provider,store,api,metrics,clock,config,seeddata,testdb}`, `migrations/`, `testdata/`
+- `frontend/` Vue 3 + Vite + TypeScript + Pinia + vitest; `nginx/` serves the build and proxies `/api/`
+- `scripts/` shell checks (scrub, config, proxy, e2e); `.github/workflows/ci.yml` runs them in CI
 - `docs/adr/` one short ADR per significant decision; `ai-sessions/` scrubbed session exports + `README.md` index
 
 ## Hard rules

@@ -2,7 +2,7 @@ package segment
 
 import "sort"
 
-// JSONSchema returns the DSL as a JSON Schema (draft 2020-12) for the Phase 4
+// JSONSchema returns the DSL as a JSON Schema (draft 2020-12) for the
 // LLM tool definition. It is generated from the allowlist table, so adding a
 // field or relation there changes the schema too. It is a hint to the model,
 // not the authority: it cannot express the depth and node limits or which

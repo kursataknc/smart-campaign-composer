@@ -5,7 +5,7 @@
 # -> live events until completed. Uses only curl, sed, grep and awk.
 set -eu
 
-PORT=${FRONTEND_PORT:-8081}
+PORT=$(sh "$(dirname "$0")/env-get.sh" FRONTEND_PORT 8081)
 BASE="http://127.0.0.1:$PORT"
 API="$BASE/api"
 WORK=$(mktemp -d)

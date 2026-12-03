@@ -82,24 +82,6 @@ func expand(tmpl string, resolve func(name string) string) (string, error) {
 	return out.String(), nil
 }
 
-// Variables returns the distinct variable names used by tmpl in order of first
-// use, or an error when the template is malformed or names an unknown variable.
-func Variables(tmpl string) ([]string, error) {
-	var names []string
-	seen := map[string]bool{}
-	_, err := expand(tmpl, func(name string) string {
-		if !seen[name] {
-			seen[name] = true
-			names = append(names, name)
-		}
-		return ""
-	})
-	if err != nil {
-		return nil, err
-	}
-	return names, nil
-}
-
 // Sanitize makes a user-data value safe to place in a message: every control
 // character (CR, LF, tab, NUL, ...) becomes a space, then the ends are trimmed.
 // A subject must never gain a line break from a name.

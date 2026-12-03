@@ -36,9 +36,8 @@ func (s *stampSender) times(ch provider.Channel) []time.Time {
 	return append([]time.Time(nil), s.at[ch]...)
 }
 
-// The strict proof: with a fake clock the limiter is exact, so no half-open
-// one-second window holds more than 100 sends per channel, and the limiter is
-// not slower than 100/s either.
+// The strict proof: with a fake clock no half-open one-second window holds more
+// than 100 sends per channel, and the margin for send lag costs only about 2%.
 func TestRate_FakeClockCeilingPerChannel(t *testing.T) {
 	e := newEnv(t)
 	const rows = 1000
@@ -64,7 +63,7 @@ func TestRate_FakeClockCeilingPerChannel(t *testing.T) {
 			t.Errorf("%s: %d sends in one second, ceiling is 100", ch, got)
 		}
 		span := ts[len(ts)-1].Sub(ts[0]).Seconds()
-		if rate := float64(rows-1) / span; rate < 99 || rate > 100.5 {
+		if rate := float64(rows-1) / span; rate < 97 || rate > 100 {
 			t.Errorf("%s: %.2f msg/s over %.2fs of fake time, want about 100", ch, rate, span)
 		}
 		all = append(all, ts...)
@@ -74,11 +73,9 @@ func TestRate_FakeClockCeilingPerChannel(t *testing.T) {
 	}
 }
 
-// The measurement: real clock, real goroutines, real database. The upper bound
-// is asserted with a small allowance for scheduler jitter (a send delayed by a
-// few microseconds while the one 100 slots later is not); the numbers are
-// logged for the README and are measurements, not guarantees. There is
-// deliberately no lower bound: it would be flaky under -race or load.
+// The measurement: real clock, real goroutines, real database. The ceiling
+// itself is asserted; it can only break if one send starts more than sendLag
+// later after its slot than another. There is deliberately no lower bound: it would be flaky under -race or load.
 func TestRate_RealTimeCeiling(t *testing.T) {
 	if testing.Short() {
 		t.Skip("takes about 4 seconds")
@@ -111,8 +108,8 @@ func TestRate_RealTimeCeiling(t *testing.T) {
 		span := ts[len(ts)-1].Sub(ts[0]).Seconds()
 		maxWin := maxWindow(ts, time.Second)
 		t.Logf("MEASURED %s: %d messages in %.2fs = %.1f msg/s mean, max sends in any one-second window = %d", ch, len(ts), span, float64(len(ts)-1)/span, maxWin)
-		if maxWin > 105 {
-			t.Errorf("%s: %d sends in one second, allowance is 105 over the 100 ceiling", ch, maxWin)
+		if maxWin > 100 {
+			t.Errorf("%s: %d sends in one second, ceiling is 100", ch, maxWin)
 		}
 		all = append(all, ts...)
 	}

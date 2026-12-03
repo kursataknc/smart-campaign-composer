@@ -46,7 +46,7 @@ func invalid(format string, args ...any) error {
 }
 
 // echo quotes untrusted text for an error message, cut to 40 runes, so a
-// hostile rule cannot inflate messages that Phase 4 feeds back to the model.
+// hostile rule cannot inflate messages that are fed back to the model.
 func echo(s string) string {
 	r := []rune(s)
 	if len(r) > 40 {

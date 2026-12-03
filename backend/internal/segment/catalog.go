@@ -115,7 +115,7 @@ func listAllowed(allowed []string) string {
 
 // AudienceWarnings returns the warnings that go next to an audience size.
 // An empty audience is a valid result of a valid rule, so it is a warning and
-// not an error; Phase 5 must show it to the user and not offer approval
+// not an error; the API shows it to the user and approval is not offered
 // silently (ADR-0005).
 func AudienceWarnings(size int) []string {
 	if size == 0 {

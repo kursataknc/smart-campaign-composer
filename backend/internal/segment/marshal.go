@@ -6,7 +6,7 @@ import (
 )
 
 // Marshal validates n and encodes it canonically: struct field order, no HTML
-// escaping, no trailing newline. The result is what Phase 4 stores and shows
+// escaping, no trailing newline. The result is what is stored and shown
 // instead of the model's raw text. For every node that passes Validate,
 // Parse(Marshal(n)) equals n.
 func Marshal(n Node) ([]byte, error) {

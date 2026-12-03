@@ -45,3 +45,6 @@ Phase 5 connects the marketer to Phases 3-4: brief -> audience and size -> strea
 - Rows already carry the final `idempotency_key` and rendered text; the dispatcher joins `users` for the address and re-checks consent at send time.
 - Write `approved -> sending -> completed` through `campaign.Transition`. A campaign approved with an empty audience has zero messages: the dispatcher must complete it, or it stays `approved` forever.
 - `messages` rows of one approval all become due at once (`next_attempt_at = now()`): the rate limiter, not insertion, paces them.
+
+## Updated (2026-12-03)
+- "Nothing is sent yet" and the notes for Phase 6 describe the state at that time. The dispatcher exists ([ADR-0007](0007-queue-and-dispatch.md)) and completes campaigns with no messages.
