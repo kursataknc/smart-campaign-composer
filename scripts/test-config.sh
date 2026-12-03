@@ -6,7 +6,7 @@
 set -u
 cd "$(dirname "$0")/.."
 # Overrides already exported in this shell would decide the checks below.
-unset POSTGRES_PORT SERVER_PORT MOCK_PORT POSTGRES_TEST_PORT FRONTEND_PORT SEED_FORCE
+unset POSTGRES_PORT SERVER_PORT MOCK_PORT POSTGRES_TEST_PORT FRONTEND_PORT SEED_FORCE TEST_DATABASE_URL
 fail=0
 ok() { echo "ok:   $1"; }
 bad() { echo "FAIL: $1"; fail=1; }
