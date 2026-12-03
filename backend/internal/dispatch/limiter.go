@@ -31,9 +31,14 @@ func RealSleep(ctx context.Context, d time.Duration) error {
 	}
 }
 
+// sendLag is how much later one send may start after its slot than another
+// without a one-second window of real send times exceeding the rate.
+const sendLag = 20 * time.Millisecond
+
 // Limiter is a token bucket with burst 1: slots are one interval apart and an
-// idle period earns no credit, so no one-second window can hold more than the
-// rate (a burst of B would allow B+rate). Reserve is pure arithmetic over the
+// idle period earns no credit (a burst of B would allow B+rate). The rate slots
+// are spread over a second plus sendLag, so the achieved rate is about 2% under
+// the configured ceiling. Reserve is pure arithmetic over the
 // injected clock; Wait adds the sleep. One Limiter per channel, shared by all
 // that channel's workers. Safe for concurrent use.
 type Limiter struct {
@@ -48,8 +53,7 @@ type Limiter struct {
 }
 
 // NewLimiter returns a Limiter for perSecond tokens per second. A nil sleep
-// means RealSleep. The interval is rounded up, so the rate is never exceeded
-// for rates that do not divide a second evenly.
+// means RealSleep. The interval is rounded up.
 func NewLimiter(clk clock.Clock, perSecond int, sleep Sleeper) (*Limiter, error) {
 	if perSecond <= 0 {
 		return nil, errors.New("dispatch: rate must be positive")
@@ -58,7 +62,7 @@ func NewLimiter(clk clock.Clock, perSecond int, sleep Sleeper) (*Limiter, error)
 		sleep = RealSleep
 	}
 	n := time.Duration(perSecond)
-	return &Limiter{clk: clk, interval: (time.Second + n - 1) / n, sleep: sleep}, nil
+	return &Limiter{clk: clk, interval: (time.Second + sendLag + n - 1) / n, sleep: sleep}, nil
 }
 
 // Reserve takes the next slot and returns when it starts and how long from now
