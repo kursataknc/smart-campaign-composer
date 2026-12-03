@@ -4,6 +4,7 @@ import (
 	"context"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -68,6 +69,65 @@ func TestLimiter_ToleratesSendLagWithinTheCeiling(t *testing.T) {
 		if got := slots[i+rate].Sub(slots[i]); got < time.Second+lag {
 			t.Fatalf("slots %d and %d are %s apart, want at least %s", i, i+rate, got, time.Second+lag)
 		}
+	}
+}
+
+// A stalled process wakes many workers whose slots have all passed. They must
+// not send together: the ceiling is on when sends happen, not on their slots.
+func TestLimiter_LateWakersDoNotExceedTheCeiling(t *testing.T) {
+	const rate, callers = 100, 150
+	clk := clock.NewFake(t0)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var mu sync.Mutex
+	stalled := true
+	asleep := make(chan struct{}, callers)
+	release := make(chan struct{})
+	var held atomic.Int64 // sleeps asked for after the stall ended
+	events := make(chan bool, callers)
+	l, err := NewLimiter(clk, rate, func(ctx context.Context, _ time.Duration) error {
+		mu.Lock()
+		first := stalled
+		mu.Unlock()
+		if first {
+			asleep <- struct{}{}
+			<-release
+			return nil
+		}
+		held.Add(1)
+		events <- false
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Wait(ctx); err != nil { // the free first token, at t0
+		t.Fatal(err)
+	}
+	for i := 1; i < callers; i++ {
+		go func() {
+			if l.Wait(ctx) == nil {
+				events <- true
+			}
+		}()
+	}
+	for i := 1; i < callers; i++ {
+		<-asleep
+	}
+	clk.Set(t0.Add(5 * time.Second))
+	mu.Lock()
+	stalled = false
+	mu.Unlock()
+	close(release)
+	sent := 0
+	for i := 1; i < callers; i++ {
+		if <-events {
+			sent++
+		}
+	}
+	if sent != rate {
+		t.Errorf("%d sends at one instant after a stall (%d held back), want %d", sent, held.Load(), rate)
 	}
 }
 
