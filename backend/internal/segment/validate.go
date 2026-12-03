@@ -12,7 +12,7 @@ const maxReportedErrors = 20
 
 // Validate checks a parsed tree against the allowlist table and the limits.
 // It returns every problem it finds (up to a cap), each with a path such as
-// "and[1].exists.within_days", wrapped in ErrInvalidSegment, so Phase 4 can
+// "and[1].exists.within_days", wrapped in ErrInvalidSegment, so the caller can
 // hand the list back to the model for one repair attempt. The walk stops
 // descending once the node limit is exceeded, so cost is bounded by the limits
 // and not by the size of the tree it is given.

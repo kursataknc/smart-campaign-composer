@@ -59,7 +59,7 @@ const (
 	phoneMul = 982451653
 )
 
-// Generate builds the dataset. See the Phase 1 plan for the pinned distributions.
+// Generate builds the dataset. The pinned distributions are in ADR-0002.
 func Generate(cfg Config) Dataset {
 	rng := rand.New(rand.NewPCG(uint64(cfg.Seed), 0x9e3779b97f4a7c15))
 	now := cfg.Now.UTC().Truncate(time.Second)

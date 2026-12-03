@@ -10,18 +10,18 @@ import (
 func lit(n int) string { return strings.Repeat("a", n) }
 
 func TestVariables_Valid(t *testing.T) {
-	got, err := Variables("Hi {{first_name}}, {{ first_name }} again")
+	got, err := variables("Hi {{first_name}}, {{ first_name }} again")
 	if err != nil || !reflect.DeepEqual(got, []string{"first_name"}) {
 		t.Fatalf("Variables = %v, %v", got, err)
 	}
-	got, err = Variables("no placeholders { single } braces")
+	got, err = variables("no placeholders { single } braces")
 	if err != nil || len(got) != 0 {
 		t.Fatalf("Variables = %v, %v", got, err)
 	}
 }
 
 func TestVariables_UnknownIsError(t *testing.T) {
-	_, err := Variables("Hi {{surname}}")
+	_, err := variables("Hi {{surname}}")
 	if !errors.Is(err, ErrInvalidContent) || !strings.Contains(err.Error(), "surname") {
 		t.Fatalf("err = %v", err)
 	}
@@ -29,8 +29,8 @@ func TestVariables_UnknownIsError(t *testing.T) {
 
 func TestVariables_Malformed(t *testing.T) {
 	for _, in := range []string{"{{first_name", "first_name}}", "{{}}", "{{ }}", "{{ {{first_name}} }}", "{{{first_name}}}", "{{first_name}}}}"} {
-		if _, err := Variables(in); !errors.Is(err, ErrInvalidContent) {
-			t.Errorf("Variables(%q) err = %v, want ErrInvalidContent", in, err)
+		if _, err := variables(in); !errors.Is(err, ErrInvalidContent) {
+			t.Errorf("variables(%q) err = %v, want ErrInvalidContent", in, err)
 		}
 	}
 }
@@ -238,4 +238,22 @@ func TestValidate_RejectsControlCharsInTemplates(t *testing.T) {
 			}
 		})
 	}
+}
+
+// variables returns the distinct variable names used by tmpl in order of first
+// use, or an error when the template is malformed or names an unknown variable.
+func variables(tmpl string) ([]string, error) {
+	var names []string
+	seen := map[string]bool{}
+	_, err := expand(tmpl, func(name string) string {
+		if !seen[name] {
+			seen[name] = true
+			names = append(names, name)
+		}
+		return ""
+	})
+	if err != nil {
+		return nil, err
+	}
+	return names, nil
 }

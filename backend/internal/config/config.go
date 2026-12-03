@@ -8,7 +8,7 @@ import (
 	"strconv"
 )
 
-// Config is the subset of settings needed by Phase 1 (migrations and seed).
+// Config is the subset of settings needed by cmd/seed (migrations and seed).
 type Config struct {
 	DatabaseURL string
 	SeedUsers   int
