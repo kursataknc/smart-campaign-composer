@@ -14,11 +14,12 @@ IMG=composer-frontend-proxytest
 NET=composer-proxytest-net
 UP=composer-proxytest-upstream
 FE=composer-proxytest-frontend
+SQUAT=composer-proxytest-squatter
 PORT=${PROXYTEST_PORT:-18081}
 WORK=""
 
 cleanup() {
-  docker rm -f "$UP" "$FE" >/dev/null 2>&1 || true
+  docker rm -f "$UP" "$FE" "$SQUAT" >/dev/null 2>&1 || true
   docker network rm "$NET" >/dev/null 2>&1 || true
   [ -z "$WORK" ] || rm -rf "$WORK"
 }
@@ -49,10 +50,15 @@ http.createServer((req, res) => {
   if (req.url === '/len') {
     let n = 0; req.on('data', (c) => (n += c.length)); req.on('end', () => { res.writeHead(200, { 'Content-Type': 'text/plain' }); res.end(String(n)) }); return
   }
+  if (req.url.startsWith('/echo/')) { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end(req.url) }
   res.writeHead(404); res.end()
 }).listen(8080)
 JS
-docker run -d --name "$UP" --network "$NET" -v "$WORK/upstream.js:/up.js:ro" node:22-alpine node /up.js >/dev/null
+start_upstream() {
+  docker run -d --name "$UP" --network "$NET" -v "$WORK/upstream.js:/up.js:ro" node:22-alpine node /up.js >/dev/null
+}
+ip_of() { docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$1"; }
+start_upstream
 
 MOUNT=""
 case "${MUTATE:-}" in
@@ -76,6 +82,11 @@ done
 
 # 1. The prefix is stripped and the upstream is reached.
 [ "$(curl -fsS "http://127.0.0.1:$PORT/api/healthz")" = '{"status":"ok"}' ] || fail "/api/healthz did not reach the upstream"
+
+# 1b. Only the /api prefix is removed: the rest of the path and the query string
+# reach the upstream as sent.
+got=$(curl -fsS "http://127.0.0.1:$PORT/api/echo/a%20b/c?x=1&y=%2F2")
+[ "$got" = "/echo/a%20b/c?x=1&y=%2F2" ] || fail "path or query changed on the way: $got"
 
 # 2. The first event arrives before the second is even sent.
 curl -sN --compressed "http://127.0.0.1:$PORT/api/slow" | while IFS= read -r line; do
@@ -119,5 +130,20 @@ done
 
 # 6. The long read timeout is really configured.
 docker exec "$FE" nginx -T 2>/dev/null | grep -q 'proxy_read_timeout 3600s' || fail "proxy_read_timeout is not 3600s"
+
+# 7. The backend is recreated with another address (docker compose up after a
+# config change): the proxy finds it again without a frontend restart. The
+# squatter takes the old address so the new one must differ.
+old_ip=$(ip_of "$UP")
+docker rm -f "$UP" >/dev/null
+docker run -d --name "$SQUAT" --network "$NET" node:22-alpine sleep 120 >/dev/null
+start_upstream
+new_ip=$(ip_of "$UP")
+[ "$old_ip" != "$new_ip" ] || fail "test setup: the upstream kept its address $old_ip"
+i=0
+until [ "$(curl -s -m 5 "http://127.0.0.1:$PORT/api/healthz")" = '{"status":"ok"}' ]; do
+  i=$((i + 1)); [ "$i" -gt 30 ] && fail "after the backend moved ($old_ip -> $new_ip) the proxy still answers $(curl -s -m 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/api/healthz")"; sleep 1
+done
+echo "backend moved $old_ip -> $new_ip: proxy followed after about ${i}s"
 
 echo "OK: proxy test passed"

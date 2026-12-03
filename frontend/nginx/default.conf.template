@@ -15,9 +15,17 @@ server {
 
     include /etc/nginx/security-headers.conf;
 
+    # Docker's embedded DNS; answers are reused for at most 10 s.
+    resolver 127.0.0.11 valid=10s ipv6=off;
+
     location /api/ {
-        # The trailing slash strips the /api prefix: /api/campaigns -> /campaigns.
-        proxy_pass ${BACKEND_URL}/;
+        # A variable makes nginx resolve the name at request time instead of once
+        # at start, so a recreated server container (new address) is found again.
+        # With a variable proxy_pass does not replace the location prefix, so the
+        # rewrite strips /api: /api/campaigns -> /campaigns.
+        set $backend ${BACKEND_URL};
+        rewrite ^/api/(.*)$ /$1 break;
+        proxy_pass $backend;
         proxy_http_version 1.1;
         proxy_set_header Connection "";
         proxy_set_header Host $host;
