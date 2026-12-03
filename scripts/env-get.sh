@@ -6,7 +6,8 @@
 name=$1
 default=$2
 eval "value=\${$name:-}"
-if [ -z "$value" ] && [ -f "${ENV_FILE:-.env}" ]; then
-  value=$(sed -n "s/^$name=//p" "${ENV_FILE:-.env}" | tail -1 | sed 's/[[:space:]]#.*//; s/[[:space:]]*$//' | tr -d "\"'\r")
+file=${ENV_FILE:-$(dirname "$0")/../.env}
+if [ -z "$value" ] && [ -f "$file" ]; then
+  value=$(sed -n "s/^$name=//p" "$file" | tail -1 | sed 's/[[:space:]]#.*//; s/[[:space:]]*$//' | tr -d "\"'\r")
 fi
 printf '%s\n' "${value:-$default}"

@@ -28,6 +28,7 @@ services:
       DATABASE_URL: postgres://${POSTGRES_USER:-composer}:${POSTGRES_PASSWORD:-composer}@postgres:5432/${POSTGRES_DB:-composer}?sslmode=disable
       SEED_USERS: ${SEED_USERS:-5000}
       SEED_RNG: ${SEED_RNG:-42}
+      SEED_FORCE: ${SEED_FORCE:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -82,9 +83,9 @@ services:
       SHUTDOWN_GRACE_SECONDS: ${SHUTDOWN_GRACE_SECONDS:-15}
       EVENTS_INTERVAL_MS: ${EVENTS_INTERVAL_MS:-500}
       JITTER_SEED: ${JITTER_SEED:-0}
-    # `docker compose stop` sends SIGKILL after 10 s by default, which is below
-    # SHUTDOWN_GRACE_SECONDS (15): the clean shutdown path would end in exit 137.
-    stop_grace_period: 20s
+    # `docker compose stop` sends SIGKILL after 10 s by default. A clean stop can
+    # take SHUTDOWN_GRACE_SECONDS (15) for sends, then up to 10 s for HTTP.
+    stop_grace_period: 30s
     depends_on:
       postgres:
         condition: service_healthy

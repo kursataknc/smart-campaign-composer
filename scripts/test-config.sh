@@ -5,6 +5,8 @@
 # Needs docker compose (config only, no containers) and go. Never reads .env.
 set -u
 cd "$(dirname "$0")/.."
+# Overrides already exported in this shell would decide the checks below.
+unset POSTGRES_PORT SERVER_PORT MOCK_PORT POSTGRES_TEST_PORT FRONTEND_PORT SEED_FORCE
 fail=0
 ok() { echo "ok:   $1"; }
 bad() { echo "FAIL: $1"; fail=1; }
@@ -17,6 +19,15 @@ trap 'rm -rf "$tmp"' EXIT
 cfg=$(ANTHROPIC_API_KEY= POSTGRES_PORT=15432 SERVER_PORT=18080 MOCK_PORT=19090 POSTGRES_TEST_PORT=15433 FRONTEND_PORT=18090 \
   docker compose --env-file /dev/null --profile test config 2>/dev/null | awk '/published:/ {printf "%s ", $2}')
 for p in 15432 18080 19090 15433 18090; do has "compose publishes $p" "$cfg" "\"$p\""; done
+
+# 1b. compose passes SEED_FORCE on, and waits longer than the server can take to stop.
+full=$(ANTHROPIC_API_KEY= SEED_FORCE=1 docker compose --env-file /dev/null config 2>/dev/null | grep -E 'SEED_FORCE|stop_grace_period')
+has "compose passes SEED_FORCE to the seed job" "$full" 'SEED_FORCE: "1"'
+has "stop grace covers dispatcher (15s) and HTTP (10s) shutdown" "$full" "stop_grace_period: 30s"
+
+# env-get finds the repository's .env from any working directory.
+mkdir -p "$tmp/repo/scripts" && cp scripts/env-get.sh "$tmp/repo/scripts/" && printf 'SERVER_PORT=38080\n' > "$tmp/repo/.env"
+[ "$(cd "$tmp" && sh repo/scripts/env-get.sh SERVER_PORT 8080)" = "38080" ] && ok "env-get works from another directory" || bad "env-get works from another directory"
 
 # 2. env-get: environment wins over the file, the file over the default.
 printf 'POSTGRES_PORT=25432\n# SERVER_PORT=1\nMOCK_PORT=\n' > "$tmp/env"
