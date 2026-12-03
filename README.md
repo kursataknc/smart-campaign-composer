@@ -47,8 +47,8 @@ The model is `claude-sonnet-5-5` unless `LLM_MODEL` says otherwise. Real calls c
 1. Open <http://localhost:8081>, press **Use the example brief**, then **Create campaign**. The brief is Turkish: *"Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun."*
 2. **Audience:** about 270 people (it depends on when the database was seeded), the number reachable by SMS and by email, the rule in words, and the raw JSON rule. Consent is not in the rule: the backend adds it.
 3. **Generate content:** the copy streams in. Only the final, validated version can be edited or approved. Try typing past 160 characters or adding `{{city}}`.
-4. **Approve and send:** the live panel fills while the queue drains at 100 messages per second per channel. The mock answers some sends with 429, 500 or a slow response, and they are retried.
-5. Look behind it:
+4. **Approve and send:** the live panel fills while the queue drains at just under 100 messages per second per channel. The mock answers some sends with 429, 500 or a slow response, and they are retried.
+5. Look behind it (with your own ports if you changed them):
 
 ```sh
 curl -s localhost:8080/healthz          # {"status":"ok"}
@@ -67,7 +67,7 @@ curl -s  -XPOST localhost:8080/campaigns/$ID/approve -H 'Content-Type: applicati
 curl -sN localhost:8080/campaigns/$ID/events                    # live status until completed
 ```
 
-Errors look like `{"error":{"code","message"}}`. Approving the same campaign again returns the stored result. Approving a revision that is no longer current answers `409 content_changed`; an empty audience answers `409 empty_audience` unless the body adds `"allow_empty_audience":true`.
+Errors look like `{"error":{"code","message"}}`. While the campaign is a draft, approving a revision that is no longer current answers `409 content_changed`. Once approved, approving again returns the stored result, whatever revision is named; an empty audience answers `409 empty_audience` unless the body adds `"allow_empty_audience":true`.
 
 ## Screens
 
@@ -150,11 +150,11 @@ Queue behaviour is tested against real Postgres, never a mock.
 | A retry after an ambiguous failure does not send twice | the same `Idempotency-Key`; the provider replays | `TestHTTPAgainstMock_ambiguousTimeoutThenRetryIsOneSend`, `TestServer_sameKeyReplays` |
 | A crashed worker loses nothing | the lease expires, the row is requeued; late results are dropped | `TestDispatch_CrashedWorkerIsRecovered`, `TestReap_RequeuesThenFailsAtMaxAttempts`, `TestRecord_StaleClaimIsDropped` |
 | Shutdown does not strand messages | stop claiming, finish in-flight sends | `TestRun_ShutdownStopsClaimingAndWaitsForInflightSends`, `TestDispatch_CancelBetweenClaimAndConsentReleasesTheMessage` |
-| At most 100 messages per second per channel | burst-1 token bucket taken right before the send | `TestRate_FakeClockCeilingPerChannel` (exactly 100 per second), `TestRate_RealTimeCeiling` |
+| At most 100 messages per second per channel | burst-1 token bucket taken right before the send, slots spread over 1.02 s | `TestRate_FakeClockCeilingPerChannel`, `TestLimiter_ToleratesSendLagWithinTheCeiling`, `TestRate_RealTimeCeiling` |
 | Nobody is contacted without consent | the compiler wraps every rule in the consent filter; consent is checked again at send time | `TestCompile_consentWrapsWholeTree`, `TestRevokedNeverSelected`, `TestApprove_ConsentRevokedAfterPreview`, `TestDispatch_ConsentRevokedAfterApprovalIsSkipped` |
 | Only text a human saw is sent | approval names the revision | `TestApprove_PinsTheRevisionTheHumanSaw` |
 
-**Measured rate** (real clock, 8 workers per channel, real Postgres, 350 messages per channel): mean 100.0 msg/s per channel; at most 101-102 sends in the worst one-second window (201-204 for both channels together). The overshoot is scheduler jitter: a send lags its slot by microseconds, so a sliding window can hold one or two extra. The test asserts only an upper bound of 105.
+**Measured rate** (real clock, 8 workers per channel, real Postgres, 350 messages per channel, 5 runs): 98.0 msg/s per channel, at most 99 sends in any one-second window (198 for both channels together). The 2% below the limit is a margin: a send starts slightly after its slot, and the ceiling holds as long as that lag varies by less than 20 ms. A longer stall of the process could exceed it.
 
 **Retry:** 5xx, network errors and timeouts back off exponentially with jitter; 429 honours `Retry-After` (capped at 5 minutes) and counts as an attempt; other 4xx fail at once; after `MAX_ATTEMPTS` (5) sends the message is `failed`. An outcome that may have been delivered is marked `ambiguous:` in `last_error`. Details in [ADR-0007](docs/adr/0007-queue-and-dispatch.md).
 
@@ -215,12 +215,12 @@ Set in `.env`. Defaults work with no changes.
 | `LLM_TIMEOUT_SECONDS` | `60` | above about 85 the create request can time out first |
 | `FRONTEND_PORT`, `SERVER_PORT`, `MOCK_PORT`, `POSTGRES_PORT`, `POSTGRES_TEST_PORT` | `8081`, `8080`, `9090`, `5432`, `5433` | host ports |
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | `composer` | dev database |
-| `DATABASE_URL` | | only for running a binary outside Compose |
-| `TEST_DATABASE_URL` | built from `POSTGRES_TEST_PORT` | point tests at another server |
-| `SERVER_ADDR` | `:8080` | listen address inside the container |
+| `DATABASE_URL` | | read by the binaries when run outside Compose (use `127.0.0.1` as host); Compose builds its own |
+| `TEST_DATABASE_URL` | built from `POSTGRES_TEST_PORT` | point tests at another server; environment only, not `.env` |
+| `SERVER_ADDR` | `:8080` | listen address; Compose expects 8080 inside the container, change `SERVER_PORT` instead |
 | `SERVER_ROLE` | `all` | `api`, `worker` or `all` |
-| `MOCK_PROVIDER_URL` | `http://mockprovider:9090` | required for `worker` and `all` |
-| `MOCK_PROVIDER_ADDR` | `:9090` | mock listen address inside the container |
+| `MOCK_PROVIDER_URL` | `http://mockprovider:9090` | required for `worker` and `all`; the default comes from Compose |
+| `MOCK_PROVIDER_ADDR` | `:9090` | mock listen address; Compose expects 9090 inside the container |
 | `RATE_LIMIT_PER_SEC` | `100` | per channel, per process |
 | `MAX_ATTEMPTS` | `5` | total sends per message |
 | `WORKERS_PER_CHANNEL` | `8` | |
@@ -228,7 +228,7 @@ Set in `.env`. Defaults work with no changes.
 | `SEND_TIMEOUT_SECONDS` | `10` | |
 | `BACKOFF_BASE_MS`, `BACKOFF_MAX_SECONDS` | `500`, `60` | retry wait |
 | `IDLE_POLL_MS` | `200` | queue poll when empty |
-| `SHUTDOWN_GRACE_SECONDS` | `15` | keep below Compose's 20 s `stop_grace_period` |
+| `SHUTDOWN_GRACE_SECONDS` | `15` | plus 10 s for HTTP must fit in Compose's 30 s `stop_grace_period` |
 | `EVENTS_INTERVAL_MS` | `500` | live status refresh |
 | `JITTER_SEED` | `0` | non-zero for reproducible retry jitter |
 | `SEED_USERS`, `SEED_RNG` | `5000`, `42` | fake data size and seed |

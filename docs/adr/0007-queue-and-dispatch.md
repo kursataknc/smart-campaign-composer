@@ -44,3 +44,5 @@ Fake clock: exactly 100 sends per half-open second per channel and 99-100.5 msg/
 
 ## Updated (2026-12-03)
 - `make test` now runs with `-race`: mean 100.0 msg/s per channel, 101 in the worst second, 201 combined, inside the range recorded above.
+- Later the same day, after review: the real-clock excess (101-102) broke "at most 100". The slots are now spread over 1.02 s (interval 10.2 ms), so one send may start 20 ms later after its slot than another without exceeding the ceiling. Measured over 5 real-clock runs with `-race`: 98.0 msg/s per channel, at most 99 in any one-second window; the test asserts <= 100. A stall longer than the margin could still exceed it. This replaces the "Measured rate" figures above. Rejected: leaving the excess and rewording the claim; a sliding log of real send times (more state for the same effect at this scale).
+- The shutdown can take the dispatcher grace (15 s) plus HTTP shutdown (10 s); Compose `stop_grace_period` is now 30 s.
