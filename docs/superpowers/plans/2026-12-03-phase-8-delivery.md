@@ -33,6 +33,9 @@
 - **D5 `actionlint`** runs from the `rhysd/actionlint` Docker image (an image download from Docker Hub). Rejecting it leaves a YAML parse check only.
 - **D6 LICENSE (owner's call, no file until answered):** (a) MIT, recommended if you want reviewers free to run and reuse it; (b) none (all rights reserved, usual for a case study you do not want reused).
 
+## Owner approval (applied)
+D1 yes: defaults unchanged; `.env.example`, README and the scripts read the same variables. D2 yes: `-count=1` always; without a C compiler `make test` does not fail but skips `-race` with a visible warning; CI requires `-race`. D3 yes: the Node floor is also in `package.json` `engines`. D4 yes: README says "10 samples". D5 yes: pinned image version. D6 (b): no LICENSE. Added: the nginx stale-upstream 502 is **fixed**, not documented (resolver 127.0.0.11 + variable `proxy_pass`), RED first: after the server is recreated `/api` works without restarting the frontend; the SSE proxy test stays green. This supersedes "If confirmed" in Task 2.
+
 ## Where results are recorded
 `.superpowers/sdd/2026-12-03-phase-8-delivery/progress.md` (ledger) and `rehearsal-{1,2}.log` beside it: each command, its output tail and its duration. README gets the summary.
 
