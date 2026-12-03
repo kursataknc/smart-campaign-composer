@@ -28,3 +28,4 @@ Phase 1 needs a data model that makes the delivery guarantees (no duplicate send
 
 ## Updated (2026-12-03)
 - The 150-250 figure was an estimate. With the finished seed the sample rule matches about 270 people (seed times are relative to the run, so the number moves). Tests still assert only >= 50.
+- Compose now passes `SEED_FORCE` to the seed job. The job runs on every `up`, so the flag wipes each time while it stays set.

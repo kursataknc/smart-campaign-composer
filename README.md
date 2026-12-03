@@ -150,11 +150,11 @@ Queue behaviour is tested against real Postgres, never a mock.
 | A retry after an ambiguous failure does not send twice | the same `Idempotency-Key`; the provider replays | `TestHTTPAgainstMock_ambiguousTimeoutThenRetryIsOneSend`, `TestServer_sameKeyReplays` |
 | A crashed worker loses nothing | the lease expires, the row is requeued; late results are dropped | `TestDispatch_CrashedWorkerIsRecovered`, `TestReap_RequeuesThenFailsAtMaxAttempts`, `TestRecord_StaleClaimIsDropped` |
 | Shutdown does not strand messages | stop claiming, finish in-flight sends | `TestRun_ShutdownStopsClaimingAndWaitsForInflightSends`, `TestDispatch_CancelBetweenClaimAndConsentReleasesTheMessage` |
-| At most 100 messages per second per channel | burst-1 token bucket taken right before the send, slots spread over 1.02 s | `TestRate_FakeClockCeilingPerChannel`, `TestLimiter_ToleratesSendLagWithinTheCeiling`, `TestRate_RealTimeCeiling` |
+| At most 100 messages per second per channel | burst-1 token bucket taken right before the send, plus a cap on actual send times per 1.02 s | `TestRate_FakeClockCeilingPerChannel`, `TestLimiter_LateWakersDoNotExceedTheCeiling`, `TestRate_RealTimeCeiling` |
 | Nobody is contacted without consent | the compiler wraps every rule in the consent filter; consent is checked again at send time | `TestCompile_consentWrapsWholeTree`, `TestRevokedNeverSelected`, `TestApprove_ConsentRevokedAfterPreview`, `TestDispatch_ConsentRevokedAfterApprovalIsSkipped` |
 | Only text a human saw is sent | approval names the revision | `TestApprove_PinsTheRevisionTheHumanSaw` |
 
-**Measured rate** (real clock, 8 workers per channel, real Postgres, 350 messages per channel, 5 runs): 98.0 msg/s per channel, at most 99 sends in any one-second window (198 for both channels together). The 2% below the limit is a margin: a send starts slightly after its slot, and the ceiling holds as long as that lag varies by less than 20 ms. A longer stall of the process could exceed it.
+**Measured rate** (real clock, 8 workers per channel, real Postgres, 350 messages per channel): about 98 msg/s per channel on the development Mac and 88-98 on a 2-CPU Linux container under load, never more than 100 in any one-second window (200 for both channels together). The limiter paces with slots and also caps actual send times, so a stalled process cannot send a burst when it wakes. What it cannot cover is a pause of more than 20 ms between admitting a send and making it.
 
 **Retry:** 5xx, network errors and timeouts back off exponentially with jitter; 429 honours `Retry-After` (capped at 5 minutes) and counts as an attempt; other 4xx fail at once; after `MAX_ATTEMPTS` (5) sends the message is `failed`. An outcome that may have been delivered is marked `ambiguous:` in `last_error`. Details in [ADR-0007](docs/adr/0007-queue-and-dispatch.md).
 
@@ -232,7 +232,7 @@ Set in `.env`. Defaults work with no changes.
 | `EVENTS_INTERVAL_MS` | `500` | live status refresh |
 | `JITTER_SEED` | `0` | non-zero for reproducible retry jitter |
 | `SEED_USERS`, `SEED_RNG` | `5000`, `42` | fake data size and seed |
-| `SEED_FORCE` | empty | `1` wipes and reseeds; otherwise a populated database is left alone |
+| `SEED_FORCE` | empty | `1` wipes and reseeds on **every** `docker compose up` while set, so remove it afterwards; otherwise a populated database is left alone |
 | `MOCK_SEED` | `1` | the same seed gives the same faults |
 | `MOCK_RATE_LIMIT_RATE`, `MOCK_SERVER_ERROR_RATE`, `MOCK_DELAY_RATE` | `0.03`, `0.05`, `0.05` | fault probabilities |
 | `MOCK_DELAY_MS`, `MOCK_RETRY_AFTER_SECONDS` | `3000`, `1` | |
