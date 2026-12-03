@@ -100,6 +100,24 @@ services:
       timeout: 3s
       retries: 20
 
+  # Phase 7: the SPA behind nginx. nginx also proxies /api/ to the server, so the
+  # browser needs one origin only (no CORS) and never sees the backend port.
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    environment:
+      BACKEND_URL: http://server:8080
+    depends_on:
+      server:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-8081}:80"  # localhost only; no authentication in this build
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/ >/dev/null || exit 1"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
   # Throwaway Postgres for `make test-backend`; RAM-backed, only started with --profile test.
   postgres-test:
     image: postgres:17-alpine

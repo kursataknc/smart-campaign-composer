@@ -1,0 +1,404 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '../api/errors'
+import type { StreamEvent } from '../api/types'
+import { setClient, useCampaignStore } from '../stores/campaign'
+import { expectNoA11yViolations } from '../test/axe'
+import { channel, fakeClient, makeCampaign, makeContent } from '../test/fakes'
+import ContentStep from './ContentStep.vue'
+
+const preview = (sms: string, subject = '', body = ''): StreamEvent => ({ kind: 'preview', draft: { sms_body: sms, email_subject: subject, email_body: body } })
+const final = (over = {}, repaired = false): StreamEvent => ({ kind: 'final', content: makeContent(over), repaired })
+
+async function setup(campaign = makeCampaign()) {
+  setActivePinia(createPinia())
+  const gate = channel()
+  const client = fakeClient({ createCampaign: vi.fn(async () => campaign) as never, streamContent: vi.fn((_id: string, sig: AbortSignal) => {
+      sig.addEventListener('abort', () => gate.end()) // a real stream ends when its request is aborted
+      return gate.iter
+    }) as never,
+  })
+  setClient(client)
+  const store = useCampaignStore()
+  await store.create('brief')
+  const w = mount(ContentStep, { attachTo: document.body })
+  return { w, store, gate, client }
+}
+
+async function reviewing(over = {}) {
+  const s = await setup()
+  await s.w.get('[data-test=generate]').trigger('click')
+  s.gate.push(final(over))
+  await flushPromises()
+  return s
+}
+
+beforeEach(() => {
+  localStorage.clear()
+  document.body.innerHTML = ''
+})
+
+describe('before generating', () => {
+  it('shows an empty state with the Generate button and nothing else', async () => {
+    const { w } = await setup()
+    expect(w.get('[data-test=generate]').text()).toMatch(/generate/i)
+    expect(w.find('textarea').exists()).toBe(false)
+    expect(w.find('[data-test=approve]').exists()).toBe(false)
+    await expectNoA11yViolations(w.element)
+    w.unmount()
+  })
+})
+
+describe('streaming', () => {
+  it('shows previews, no edit form and a disabled Approve', async () => {
+    const { w, gate } = await setup()
+    await w.get('[data-test=generate]').trigger('click')
+    gate.push(preview('Hello wor'))
+    await flushPromises()
+    expect(w.get('[data-test=draft-sms]').text()).toContain('Hello wor')
+    expect(w.find('textarea').exists()).toBe(false)
+    expect(w.get('[data-test=approve]').attributes('disabled')).toBeDefined()
+    expect(w.get('[data-test=approve-reason]').text()).toMatch(/finished generating/i)
+    expect(w.get('[data-test=draft]').attributes('aria-busy')).toBe('true')
+    await expectNoA11yViolations(w.element)
+    w.unmount()
+  })
+
+  it('a preview alone never enables Approve or editing, even a complete-looking one', async () => {
+    const { w, gate } = await setup()
+    await w.get('[data-test=generate]').trigger('click')
+    gate.push(preview('full sms', 'full subject', 'full body'))
+    gate.end() // the stream ends without a final
+    await flushPromises()
+    expect(w.find('textarea').exists()).toBe(false)
+    expect(w.find('[data-test=approve]').exists()).toBe(false)
+    expect(w.get('[role=alert]').text()).toMatch(/ended before the result/i)
+    w.unmount()
+  })
+
+  it('a retry clears the draft and says the AI is correcting its answer', async () => {
+    const { w, gate } = await setup()
+    await w.get('[data-test=generate]').trigger('click')
+    gate.push(preview('bad copy'))
+    await flushPromises()
+    gate.push({ kind: 'retry' })
+    await flushPromises()
+    expect(w.get('[data-test=draft-sms]').text()).not.toContain('bad copy')
+    expect(w.get('[data-test=retrying]').text()).toMatch(/correcting its answer/i)
+    gate.push(preview('good copy'))
+    await flushPromises()
+    expect(w.find('[data-test=retrying]').exists()).toBe(false)
+    w.unmount()
+  })
+
+  it('only the final opens the editor and Approve', async () => {
+    const { w, gate } = await setup()
+    await w.get('[data-test=generate]').trigger('click')
+    gate.push(preview('a'))
+    await flushPromises()
+    expect(w.find('textarea').exists()).toBe(false)
+    gate.push(final({ revision: 3, sms_body: 'Final sms' }))
+    await flushPromises()
+    expect((w.get('[data-test=sms]').element as HTMLTextAreaElement).value).toBe('Final sms')
+    expect(w.get('[data-test=approve]').attributes('disabled')).toBeUndefined()
+    await expectNoA11yViolations(w.element)
+    w.unmount()
+  })
+
+  it('Cancel stops the stream and returns to the Generate button', async () => {
+    const { w, client } = await setup()
+    await w.get('[data-test=generate]').trigger('click')
+    const signal = client.streamContent.mock.calls[0]![1] as AbortSignal
+    await w.get('[data-test=cancel-generate]').trigger('click')
+    await flushPromises()
+    expect(signal.aborted).toBe(true)
+    expect(w.find('[data-test=generate]').exists()).toBe(true)
+    expect(w.find('[role=alert]').exists()).toBe(false)
+    w.unmount()
+  })
+
+  it('unmounting during streaming aborts the request', async () => {
+    const { w, client } = await setup()
+    await w.get('[data-test=generate]').trigger('click')
+    const signal = client.streamContent.mock.calls[0]![1] as AbortSignal
+    w.unmount()
+    expect(signal.aborted).toBe(true)
+  })
+})
+
+describe('stream errors', () => {
+  it.each([
+    ['llm_invalid_output', /invalid format/i],
+    ['llm_truncated', /cut off/i],
+    ['llm_refused', /declined/i],
+  ])('shows %s with its own message, clears the draft and offers Try again', async (code, re) => {
+    const { w, gate } = await setup()
+    await w.get('[data-test=generate]').trigger('click')
+    gate.push(preview('<b>raw model text</b>'))
+    gate.push({ kind: 'error', code })
+    await flushPromises()
+    const alert = w.get('[role=alert]')
+    expect(alert.text()).toMatch(re)
+    expect(w.text()).not.toContain('raw model text')
+    expect(w.get('[data-test=generate]').text()).toMatch(/try again/i)
+    expect(document.activeElement).toBe(alert.element)
+    await expectNoA11yViolations(w.element)
+    w.unmount()
+  })
+
+  it('shows the message of a JSON failure before the first byte', async () => {
+    const { w, gate } = await setup()
+    await w.get('[data-test=generate]').trigger('click')
+    gate.fail(new ApiError(409, 'invalid_state'))
+    await flushPromises()
+    expect(w.get('[role=alert]').text()).toMatch(/not in a state/i)
+    w.unmount()
+  })
+
+  it('after an error, Try again starts a new stream', async () => {
+    const { w, gate, client } = await setup()
+    await w.get('[data-test=generate]').trigger('click')
+    gate.push({ kind: 'error', code: 'llm_truncated' })
+    await flushPromises()
+    const g2 = channel()
+    client.streamContent.mockReturnValueOnce(g2.iter)
+    await w.get('[data-test=generate]').trigger('click')
+    g2.push(final({ revision: 2 }))
+    await flushPromises()
+    expect(w.find('textarea').exists()).toBe(true)
+    w.unmount()
+  })
+})
+
+describe('counter and the server agree on variables (review I1)', () => {
+  it('a stored text that is valid on the server is not shown as over the limit and can be approved', async () => {
+    // {{first_name}} is 14 characters as typed, but 10 once filled in: this is exactly 160 for the server.
+    const sms = '{{first_name}}' + 'a'.repeat(150)
+    const { w } = await reviewing({ sms_body: sms })
+    expect(w.get('[data-test=sms-count]').text()).toBe('160 / 160')
+    expect(w.get('[data-test=sms-count]').attributes('data-state')).toBe('ok')
+    expect(w.get('[data-test=sms]').attributes('aria-invalid')).toBe('false')
+    expect(w.get('[data-test=approve]').attributes('disabled')).toBeUndefined()
+    w.unmount()
+  })
+
+  it('an edit that is valid after rendering can be saved; one more character is over', async () => {
+    const { w } = await reviewing()
+    await w.get('[data-test=sms]').setValue('{{first_name}}' + 'b'.repeat(150))
+    expect(w.get('[data-test=save]').attributes('disabled')).toBeUndefined()
+    await w.get('[data-test=sms]').setValue('{{first_name}}' + 'b'.repeat(151))
+    expect(w.get('[data-test=sms-count]').text()).toMatch(/161 \/ 160 — 1 over the limit/)
+    expect(w.get('[data-test=save]').attributes('disabled')).toBeDefined()
+    w.unmount()
+  })
+
+  it('the footnote says the counter is an estimate', async () => {
+    const { w } = await reviewing()
+    expect(w.text()).toMatch(/counted as 10 characters/i)
+    w.unmount()
+  })
+})
+
+describe('focus follows the flow (review I2)', () => {
+  it('moves focus to the preview when streaming starts, to the SMS field when the final arrives', async () => {
+    const { w, gate } = await setup()
+    await w.get('[data-test=generate]').trigger('click')
+    await flushPromises()
+    expect(document.activeElement).toBe(w.get('[data-test=draft]').element)
+    gate.push(final())
+    await flushPromises()
+    expect(document.activeElement).toBe(w.get('[data-test=sms]').element)
+    w.unmount()
+  })
+
+  it('returns focus to the Generate button when the stream is cancelled', async () => {
+    const { w } = await setup()
+    await w.get('[data-test=generate]').trigger('click')
+    await w.get('[data-test=cancel-generate]').trigger('click')
+    await flushPromises()
+    expect(document.activeElement).toBe(w.get('[data-test=generate]').element)
+    w.unmount()
+  })
+
+  it('moves focus to the SMS field after Reload brings the fresh content', async () => {
+    const { w, client } = await reviewing({ revision: 3 })
+    client.approve.mockRejectedValueOnce(new ApiError(409, 'content_changed'))
+    await w.get('[data-test=approve]').trigger('click')
+    await flushPromises()
+    client.getCampaign.mockResolvedValueOnce(makeCampaign({ content: makeContent({ revision: 7 }) }))
+    await w.get('[data-test=reload]').trigger('click')
+    await flushPromises()
+    expect(document.activeElement).toBe(w.get('[data-test=sms]').element)
+    w.unmount()
+  })
+})
+
+describe('editing', () => {
+  it('counts the SMS in code points and closes Save and Approve at 161', async () => {
+    const { w } = await reviewing()
+    const sms = w.get('[data-test=sms]')
+    await sms.setValue('😀'.repeat(160))
+    expect(w.get('[data-test=sms-count]').text()).toContain('160 / 160')
+    expect(w.get('[data-test=save]').attributes('disabled')).toBeUndefined()
+    await sms.setValue('😀'.repeat(161))
+    const count = w.get('[data-test=sms-count]')
+    expect(count.text()).toMatch(/161 \/ 160/)
+    expect(count.text()).toMatch(/1 over the limit/)
+    expect(count.attributes('data-state')).toBe('over')
+    expect(w.get('[data-test=save]').attributes('disabled')).toBeDefined()
+    expect(w.get('[data-test=approve]').attributes('disabled')).toBeDefined()
+    expect(sms.attributes('aria-describedby')).toContain(count.attributes('id'))
+    expect((sms.element as HTMLTextAreaElement).value).toHaveLength(322) // the text is never cut
+    w.unmount()
+  })
+
+  it('limits the email subject to 80', async () => {
+    const { w } = await reviewing()
+    await w.get('[data-test=subject]').setValue('s'.repeat(81))
+    expect(w.get('[data-test=subject-count]').text()).toMatch(/81 \/ 80/)
+    expect(w.get('[data-test=save]').attributes('disabled')).toBeDefined()
+    w.unmount()
+  })
+
+  it('warns about a variable other than first_name but still lets the backend decide', async () => {
+    const { w } = await reviewing()
+    await w.get('[data-test=sms]').setValue('Hi {{first_name}} from {{city}}')
+    const warn = w.get('[data-test=sms-vars]')
+    expect(warn.text()).toContain('{{city}}')
+    expect(warn.text()).toMatch(/only \{\{first_name\}\}/)
+    expect(w.get('[data-test=save]').attributes('disabled')).toBeUndefined()
+    w.unmount()
+  })
+
+  it('Save sends the three fields, applies the new revision and reopens Approve', async () => {
+    const { w, client } = await reviewing({ revision: 3 })
+    await w.get('[data-test=sms]').setValue('New sms')
+    await w.get('[data-test=subject]').setValue('New subject')
+    await w.get('[data-test=body]').setValue('New body')
+    expect(w.get('[data-test=approve]').attributes('disabled')).toBeDefined()
+    expect(w.get('[data-test=approve-reason]').text()).toMatch(/save your changes/i)
+    await w.get('[data-test=save]').trigger('click')
+    expect(client.editContent).toHaveBeenCalledWith(makeCampaign().id, { sms_body: 'New sms', email_subject: 'New subject', email_body: 'New body' })
+    await flushPromises()
+    expect(w.get('[data-test=revision]').text()).toContain('2')
+    expect(w.get('[data-test=approve]').attributes('disabled')).toBeUndefined()
+    w.unmount()
+  })
+
+  it("shows the backend's verdict inline when Save is refused, keeping the text", async () => {
+    const { w, client } = await reviewing()
+    client.editContent.mockRejectedValueOnce(new ApiError(422, 'content_over_limit'))
+    await w.get('[data-test=sms]').setValue('x'.repeat(150))
+    await w.get('[data-test=save]').trigger('click')
+    await flushPromises()
+    expect(w.get('[data-test=edit-error]').text()).toMatch(/longest first name/i)
+    expect((w.get('[data-test=sms]').element as HTMLTextAreaElement).value).toBe('x'.repeat(150))
+    await expectNoA11yViolations(w.element)
+    w.unmount()
+  })
+
+  it('shows markup in model copy as inert text', async () => {
+    const evil = '<img src=x onerror=alert(1)><script>alert(2)</script>'
+    const { w, gate } = await setup()
+    await w.get('[data-test=generate]').trigger('click')
+    gate.push(preview(evil, evil, evil))
+    await flushPromises()
+    expect(w.find('img').exists()).toBe(false)
+    expect(w.find('script').exists()).toBe(false)
+    expect(w.get('[data-test=draft-sms]').text()).toContain(evil)
+    gate.push(final({ sms_body: evil, email_subject: evil, email_body: evil }))
+    await flushPromises()
+    expect(w.find('img').exists()).toBe(false)
+    expect(w.find('script').exists()).toBe(false)
+    expect((w.get('[data-test=sms]').element as HTMLTextAreaElement).value).toBe(evil)
+    w.unmount()
+  })
+})
+
+describe('approving', () => {
+  it('sends the revision that is shown', async () => {
+    const { w, client } = await reviewing({ revision: 3 })
+    await w.get('[data-test=approve]').trigger('click')
+    await flushPromises()
+    expect(client.approve).toHaveBeenCalledWith(makeCampaign().id, 3)
+    w.unmount()
+  })
+
+  it('a double click sends one request', async () => {
+    const { w, client } = await reviewing()
+    const btn = w.get('[data-test=approve]')
+    await btn.trigger('click')
+    await btn.trigger('click')
+    await flushPromises()
+    expect(client.approve).toHaveBeenCalledTimes(1)
+    w.unmount()
+  })
+
+  it('shows the approved state with what was queued (notices live in the live panel)', async () => {
+    const { w, client } = await reviewing()
+    client.approve.mockResolvedValueOnce(
+      makeCampaign({
+        status: 'approved',
+        content: makeContent(),
+        approval: { approved_at: '2026-12-02T10:00:00Z', audience: { sms: 40, email: 60, total: 100 }, queued: { sms: 38, email: 59, total: 97 }, skipped_over_limit: 3, warnings: ['audience_changed'] },
+      }),
+    )
+    await w.get('[data-test=approve]').trigger('click')
+    await flushPromises()
+    expect(w.get('[data-test=approved]').text()).toMatch(/approved/i)
+    expect(w.get('[data-test=queued]').text()).toContain('97')
+    expect(w.get('[data-test=queued-label]').text()).toBe('Recipients queued')
+    expect(w.get('[data-test=queued-channels]').text()).toMatch(/38 by SMS.*59 by email/)
+    expect(w.find('[data-test=approve]').exists()).toBe(false)
+    expect(w.find('textarea').exists()).toBe(false)
+    await expectNoA11yViolations(w.element)
+    w.unmount()
+  })
+
+  it('409 content_changed shows a focusable stale notice, closes Approve and Reload brings the new revision', async () => {
+    const { w, client } = await reviewing({ revision: 3 })
+    client.approve.mockRejectedValueOnce(new ApiError(409, 'content_changed'))
+    await w.get('[data-test=approve]').trigger('click')
+    await flushPromises()
+    const stale = w.get('[data-test=stale]')
+    expect(stale.text()).toMatch(/changed elsewhere/i)
+    expect(document.activeElement).toBe(stale.element)
+    expect(w.get('[data-test=approve]').attributes('disabled')).toBeDefined()
+    client.getCampaign.mockResolvedValueOnce(makeCampaign({ content: makeContent({ revision: 7, sms_body: 'Fresh' }) }))
+    await w.get('[data-test=reload]').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-test=stale]').exists()).toBe(false)
+    expect((w.get('[data-test=sms]').element as HTMLTextAreaElement).value).toBe('Fresh')
+    await w.get('[data-test=approve]').trigger('click')
+    await flushPromises()
+    expect(client.approve).toHaveBeenLastCalledWith(makeCampaign().id, 7)
+    await expectNoA11yViolations(w.element)
+    w.unmount()
+  })
+
+  it('shows another approval failure inline and keeps the editor', async () => {
+    const { w, client } = await reviewing()
+    client.approve.mockRejectedValueOnce(new ApiError(500, 'internal'))
+    await w.get('[data-test=approve]').trigger('click')
+    await flushPromises()
+    expect(w.get('[data-test=edit-error]').text()).toMatch(/went wrong/i)
+    expect(w.find('textarea').exists()).toBe(true)
+    w.unmount()
+  })
+
+  it('an empty audience closes Approve and says why in visible text', async () => {
+    setActivePinia(createPinia())
+    const gate = channel()
+    setClient(fakeClient({ createCampaign: vi.fn(async () => makeCampaign({ segment: { rule: {}, audience: { sms: 0, email: 0, total: 0 }, warnings: ['empty_audience'] } })) as never, streamContent: vi.fn(() => gate.iter) as never }))
+    const store = useCampaignStore()
+    await store.create('b')
+    const w = mount(ContentStep, { attachTo: document.body })
+    await w.get('[data-test=generate]').trigger('click')
+    gate.push(final())
+    await flushPromises()
+    expect(w.get('[data-test=approve]').attributes('disabled')).toBeDefined()
+    expect(w.get('[data-test=approve-reason]').text()).toMatch(/nobody can receive/i)
+    w.unmount()
+  })
+})
