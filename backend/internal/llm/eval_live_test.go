@@ -7,7 +7,7 @@
 //	EVAL_MODELS    comma separated, default haiku then sonnet (cheap one first)
 //	EVAL_RUNS      runs per brief, default 3
 //	EVAL_MAX_USD   cap for this invocation, default 3
-//	EVAL_HOLDOUT   1 includes the held-out briefs
+//	EVAL_HOLDOUT   "" skips the held-out briefs, "only" runs just those
 //	EVAL_OUT       result file, required
 //	EVAL_COMMIT    recorded in the result file
 package llm_test
@@ -31,6 +31,12 @@ func envOr(name, def string) string {
 		return v
 	}
 	return def
+}
+
+// selected keeps the held-out briefs apart: they are run once, by themselves,
+// after the prompt is final.
+func selected(c evalrun.Case, holdout string) bool {
+	return c.Holdout == (holdout == "only")
 }
 
 func calls(t *testing.T, model string, recs []llm.CallRecord, b *evalrun.Budget) []evalrun.CallResult {
@@ -104,7 +110,7 @@ func TestLive_Eval(t *testing.T) {
 	for _, model := range strings.Split(envOr("EVAL_MODELS", "claude-haiku-5-5,claude-sonnet-5-5"), ",") {
 		for run := 1; run <= runs; run++ {
 			for _, c := range cases {
-				if c.Holdout && os.Getenv("EVAL_HOLDOUT") != "1" {
+				if !selected(c, os.Getenv("EVAL_HOLDOUT")) {
 					continue
 				}
 				// Segment and content, each with its one repair.

@@ -104,7 +104,7 @@ func TestLoadCases_committedSet(t *testing.T) {
 			base[c.Group]++
 		}
 	}
-	if want := map[string]int{"normal": 8, "inexpressible": 4, "injection": 3}; !reflect.DeepEqual(base, want) || held != 5 {
+	if want := map[string]int{"normal": 8, "inexpressible": 4, "injection": 3}; !reflect.DeepEqual(base, want) || held != 6 {
 		t.Fatalf("groups = %v, holdouts = %d", base, held)
 	}
 }
