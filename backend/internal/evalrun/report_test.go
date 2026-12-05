@@ -9,7 +9,9 @@ import (
 )
 
 func TestSummarize_infraExcludedFromValidity(t *testing.T) {
-	call := func(first bool, usd float64) CallResult { return CallResult{FirstAttempt: first, Valid: first, USD: usd} }
+	call := func(first bool, usd float64) CallResult {
+		return CallResult{FirstAttempt: first, Valid: first, USD: usd}
+	}
 	r := Report{Results: []CaseResult{
 		{Model: "m", Stage: "segment", Grade: "ok", Calls: []CallResult{call(true, 1)}},
 		{Model: "m", Stage: "segment", Grade: "wrong_rule", Repaired: true, Calls: []CallResult{{FirstAttempt: true, USD: 1}, {Valid: true, USD: 1}}},
