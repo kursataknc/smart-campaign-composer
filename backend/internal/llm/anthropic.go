@@ -166,6 +166,15 @@ func (m *AnthropicModel) plain(ctx context.Context, params anthropic.MessageNewP
 }
 
 func (m *AnthropicModel) stream(ctx context.Context, params anthropic.MessageNewParams, tool string, onDelta func(string)) (Response, error) {
+	// Without this the API holds each tool-input parameter until it is whole, so
+	// the copy would appear field by field. The price is that it no longer
+	// checks the JSON: what arrives may be cut off or malformed. We already keep
+	// the raw text and let the stop reason and the strict decoder judge it.
+	for _, t := range params.Tools {
+		if t.OfTool != nil {
+			t.OfTool.EagerInputStreaming = anthropic.Bool(true)
+		}
+	}
 	st := m.client.Messages.NewStreaming(ctx, params)
 	defer st.Close()
 	var msg anthropic.Message
