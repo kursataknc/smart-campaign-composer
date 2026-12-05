@@ -9,8 +9,10 @@
 DIR="${SCRUB_DIR:-ai-sessions}"
 [ -d "$DIR" ] || { echo "no $DIR/ directory"; exit 0; }
 
+# Workspace and request ids (wrkspc_..., req_...) identify the account and its calls; API
+# error text carries them.
 # Real Anthropic keys are sk-ant- followed by 20+ key characters; the bare prefix in prose is fine.
-PATTERNS='sk-ant-[A-Za-z0-9_-]{20,}|ANTHROPIC_API_KEY=[^ ]+|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]+|-----BEGIN [A-Z ]*PRIVATE KEY-----|/Users/[A-Za-z0-9][A-Za-z0-9._-]*|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'
+PATTERNS='sk-ant-[A-Za-z0-9_-]{20,}|(wrkspc|req)_[0-9][A-Za-z0-9]{15,}|ANTHROPIC_API_KEY=[^ ]+|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]+|-----BEGIN [A-Z ]*PRIVATE KEY-----|/Users/[A-Za-z0-9][A-Za-z0-9._-]*|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'
 
 # Public, non-personal addresses (commit attribution, GitHub noreply). Removed per line, so
 # line numbers stay correct and a real address on the same line is still caught.
