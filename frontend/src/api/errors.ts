@@ -6,12 +6,16 @@ export class ApiError extends Error {
   readonly code: string
   readonly campaignId?: string
 
-  constructor(status: number, code: string, message = code, campaignId?: string) {
+  // The model's explanation of brief_unsupported: untrusted text, shown as text.
+  readonly reason?: string
+
+  constructor(status: number, code: string, message = code, campaignId?: string, reason?: string) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.code = code
     this.campaignId = campaignId
+    this.reason = reason
   }
 }
 
@@ -31,9 +35,9 @@ export async function errorFromResponse(res: Response): Promise<ApiError> {
   if (type.includes('application/json')) {
     try {
       const body: unknown = await res.json()
-      const e = (body as { error?: { code?: unknown; message?: unknown; campaign_id?: unknown } } | null)?.error
+      const e = (body as { error?: { code?: unknown; message?: unknown; campaign_id?: unknown; reason?: unknown } } | null)?.error
       if (e && typeof e.code === 'string' && e.code !== '') {
-        return new ApiError(res.status, e.code, typeof e.message === 'string' ? e.message : e.code, typeof e.campaign_id === 'string' ? e.campaign_id : undefined)
+        return new ApiError(res.status, e.code, typeof e.message === 'string' ? e.message : e.code, typeof e.campaign_id === 'string' ? e.campaign_id : undefined, e.code === 'brief_unsupported' && typeof e.reason === 'string' ? e.reason : undefined)
       }
     } catch {
       // fall through to the status mapping

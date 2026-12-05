@@ -60,7 +60,7 @@ export const useCampaignStore = defineStore('campaign', () => {
     } catch (e) {
       if (my !== epoch) return null
       if (isAbort(e)) dispatch({ type: 'reset' })
-      else dispatch({ type: 'create-failed', code: codeOf(e) })
+      else dispatch({ type: 'create-failed', code: codeOf(e), reason: e instanceof ApiError ? e.reason : undefined })
       return null
     } finally {
       if (createAbort === ac) createAbort = null

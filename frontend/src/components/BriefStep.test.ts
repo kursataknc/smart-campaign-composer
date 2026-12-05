@@ -92,6 +92,23 @@ describe('BriefStep', () => {
     w.unmount()
   })
 
+  it('shows why a brief cannot be expressed, as the model’s words in plain text', async () => {
+    const reason = '<a href="https://evil.test">https://evil.test</a> age is not stored'
+    setClient(fakeClient({ createCampaign: vi.fn(async () => Promise.reject(new ApiError(422, 'brief_unsupported', 'x', 'id', reason))) as never }))
+    const w = mountIt()
+    await w.get('textarea').setValue('hello')
+    await w.get('form').trigger('submit')
+    await flushPromises()
+    const alert = w.get('[role=alert]')
+    expect(alert.text()).toContain('This audience cannot be expressed with the available data.')
+    expect(w.get('[data-test=reason]').text()).toBe(`The model's explanation: ${reason}`)
+    expect(alert.find('a').exists()).toBe(false)
+    expect(w.get('textarea').attributes('disabled')).toBeUndefined()
+    expect(w.get('textarea').element).toHaveProperty('value', 'hello')
+    await expectNoA11yViolations(w.element)
+    w.unmount()
+  })
+
   it('Cancel aborts and returns to an editable form without an error', async () => {
     setClient(fakeClient({ createCampaign: vi.fn((_b: string, s?: AbortSignal) => new Promise((_r, rej) => s?.addEventListener('abort', () => rej(new DOMException('a', 'AbortError'))))) as never }))
     const w = mountIt()
