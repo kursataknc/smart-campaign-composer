@@ -282,6 +282,6 @@ Chosen scope, not accidents. Each ADR has its full list.
 
 ## Verified from a clean clone
 
-Verified on 2026-12-03 from a fresh clone at commit `82c19d0` (only documentation changed after it), with no API key and new volumes: `docker compose build --pull --no-cache` (35 s) and `up --wait` (12 s), `/healthz`, `make e2e` (428 of 428 sent), `make test-proxy`, `make test` with empty Go and npm caches (67 s) and `make seed`. The tour's commands, and a run with the default ports occupied and others set in `.env`, were checked in the same way at the earlier commit `31ede55`. The Docker base images were already cached, so a first download is not in these times.
+Verified on 2026-12-03 from a fresh clone at commit `82c19d0`, before the Phase 9 and 10 changes (not repeated since), with no API key and new volumes: `docker compose build --pull --no-cache` (35 s) and `up --wait` (12 s), `/healthz`, `make e2e` (428 of 428 sent), `make test-proxy`, `make test` with empty Go and npm caches (67 s) and `make seed`. The tour's commands, and a run with the default ports occupied and others set in `.env`, were checked in the same way at the earlier commit `31ede55`. The Docker base images were already cached, so a first download is not in these times.
 
 With: macOS (Darwin 27.3.0, OrbStack), Docker 29.8.2, Compose 5.5.0, Go 1.27.4, Node 26.14.0, npm 11.21.3, GNU Make 3.81. Not verified: Windows and Docker Desktop. The CI workflow passed on GitHub's Ubuntu runners at `cc7c0e4`.
