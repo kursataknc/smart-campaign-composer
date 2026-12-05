@@ -9,8 +9,6 @@ import (
 	"time"
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
-
-	"smartcampaign/internal/segment"
 )
 
 // Asks the live API what it does with strict: true on our two tool schemas.
@@ -34,7 +32,7 @@ func TestLive_StrictProbe(t *testing.T) {
 		}
 		brief := briefUser("Istanbul users: 30% off this weekend. Keep it short.")
 
-		seg := Request{System: []string{segmentSystem}, Tool: ToolSpec{Name: ToolSegment, Description: "Emit the audience segment rule for the brief.", Schema: segment.JSONSchema()}, User: brief}
+		seg := Request{System: []string{segmentSystem}, Tool: ToolSpec{Name: ToolSegment, Description: "Emit the audience segment rule for the brief.", Schema: segmentToolSchema()}, User: brief}
 		_, err = m.client.Messages.New(context.Background(), strict(seg))
 		t.Logf("%s segment strict: err=%v", model, err)
 		if err == nil {
