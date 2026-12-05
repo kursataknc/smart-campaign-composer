@@ -20,7 +20,7 @@ overwritten.
 
 **D2 Content streaming.** The tool did not set `eager_input_streaming`, so the API buffered
 each parameter whole. Measured on `claude-sonnet-5-5`, 3 runs each: 3 separate arrivals and
-up to 1.31-1.45 s of silence before, 34-42 arrivals and at most 0.21-0.31 s after; total time
+up to 1.28-1.45 s of silence before, 34-42 arrivals and at most 0.21-0.31 s after; total time
 unchanged. Eager mode removes the API's JSON validation, which the service never relied on:
 truncated, complete-looking-at-`max_tokens`, refused, malformed and non-string inputs are
 tested through the real transport. It is set on streaming requests only.
@@ -76,7 +76,7 @@ The failure in the middle column: with a second root key in the schema, haiku wr
 in a `"rule"` key far more often (7 -> 22 first answers). The one allowed tuning round showed
 the right and wrong shapes in the prompt.
 
-Held-out briefs, run once after the prompt was final, no baseline: 18 of 18 segment runs per
+Held-out briefs, run in one pass (3 runs each) after the prompt was final, no baseline: 18 of 18 segment runs per
 model as expected (9 unsupported where inexpressible, including a brief only partly
 expressible; 9 right rules). They were chosen by the same AI that wrote the prompt, so they
 are not an independent test.
@@ -99,6 +99,12 @@ Result files: `backend/testdata/eval/results/2026-12-06-{baseline,after,final,ho
 ## Consequences and limits
 
 - A false refusal is now possible. None was seen in these runs.
+- A partial rule is still possible. Code cannot tell a rule that covers part of a brief from
+  one that covers all of it; only the prompt asks for `unsupported`, and one held-out brief
+  (3 runs per model) checked it.
+- The grader checks required and forbidden facts, not equality: an extra condition or a
+  wrong window on a fact it does not list would pass. A review re-read every `ok` rule in the
+  four files and found no such case.
 - The sample is small: 15 briefs written for this check, 3 runs. It shows what the prompt
   does with them, not a rate for real marketers.
 - "Never ordered since signing up" is declined, although "no order in 365 days" might be what

@@ -183,8 +183,8 @@ Measured on 2026-12-06 with `claude-sonnet-5-5` and `claude-haiku-5-5`: 15 brief
 
 - "Before" had no way to decline. Now the model answers `unsupported` and the user sees "This audience cannot be expressed with the available data" with the model's one-sentence reason. All 12 inexpressible runs per model did.
 - The first version of that change made haiku wrap rules in a `"rule"` key (first-valid fell to 10 of 33). One prompt fix, the only tuning round allowed by criteria written beforehand.
-- Six briefs held back from tuning, run once: all as expected for both models. The same AI chose them and wrote the prompt, so this is not an independent test.
-- Content: 48 of 48 runs ended valid (2 sonnet SMS in the baseline needed the repair call for length). Quality was not graded.
+- Six briefs held back from tuning, run in one pass of 3 runs each: all as expected for both models. The same AI chose them and wrote the prompt, so this is not an independent test.
+- Content: all 48 runs of the last measurement ended valid (in the baseline 2 sonnet SMS needed the repair call for length). Quality was not graded.
 - Streaming: previews arrive in 34-42 pieces instead of 3 since tool inputs are streamed eagerly. One full flow on sonnet through compose: 447 of 447 sent.
 - `strict` tool schemas are not used: the API rejects the recursive rule schema.
 
