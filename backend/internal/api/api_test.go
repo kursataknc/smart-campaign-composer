@@ -392,6 +392,44 @@ func TestApprove_RevisionPinning(t *testing.T) {
 	}
 }
 
+// The browser counter needs the length of the longest first name, never the name.
+func TestContent_CarriesNameBudgetNotNames(t *testing.T) {
+	f := newFixture(t, toolStep(sampleRule), toolStep(goodContent))
+	f.seedSample(t)
+	long := "Zq" + strings.Repeat("w", 23) // 25 runes
+	f.addUser(t, 3, long, "granted", "granted", 2)
+	id := get(f.postJSON(t, "/campaigns", briefJSON(sampleBrief)).JSON, "id").(string)
+
+	check := func(step string, r resp, path ...string) {
+		t.Helper()
+		if got := get(r.JSON, path...); r.Status != 200 || got != 25.0 {
+			t.Errorf("%s: %d, budget = %v, want 25: %s", step, r.Status, got, r.Raw)
+		}
+		if strings.Contains(r.Raw, long) {
+			t.Errorf("%s: the response contains a first name", step)
+		}
+	}
+	_, evs := f.stream(t, id)
+	last := evs[len(evs)-1]
+	raw, _ := json.Marshal(last.Data)
+	if last.Name != "final" || get(last.Data, "content", "max_first_name_runes") != 25.0 || strings.Contains(string(raw), long) {
+		t.Errorf("final event = %s %s", last.Name, raw)
+	}
+	check("edit", f.do(t, "PUT", "/campaigns/"+id+"/content", "application/json", `{"sms_body":"Selam {{first_name}}!","email_subject":"Konu","email_body":"Gövde"}`), "max_first_name_runes")
+	check("get", f.do(t, "GET", "/campaigns/"+id, "", ""), "content", "max_first_name_runes")
+	check("approve", f.postJSON(t, "/campaigns/"+id+"/approve", `{"revision":2}`), "content", "max_first_name_runes")
+}
+
+func TestContent_EmptyAudienceNameBudgetIsZero(t *testing.T) {
+	f := newFixture(t, toolStep(sampleRule))
+	f.addUser(t, 1, "Ayşe", "granted", "granted", 0) // nobody has a cart event
+	id := get(f.postJSON(t, "/campaigns", briefJSON(sampleBrief)).JSON, "id").(string)
+	r := f.do(t, "PUT", "/campaigns/"+id+"/content", "application/json", `{"sms_body":"Hi","email_subject":"s","email_body":"b"}`)
+	if got, ok := r.JSON["max_first_name_runes"]; r.Status != 200 || !ok || got != 0.0 {
+		t.Errorf("%d, budget = %v (present %v): %s", r.Status, got, ok, r.Raw)
+	}
+}
+
 // The one place model text reaches a client (ADR-0009, exception to ADR-0006):
 // the explanation of why a brief cannot be expressed. It is never logged.
 func TestBriefUnsupported(t *testing.T) {

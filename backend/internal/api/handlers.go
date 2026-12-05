@@ -29,6 +29,10 @@ type contentDTO struct {
 	SMSBody      string `json:"sms_body"`
 	EmailSubject string `json:"email_subject"`
 	EmailBody    string `json:"email_body"`
+	// MaxFirstNameRunes is the longest first name this revision was validated
+	// with: a number only, so the browser can count {{first_name}} as approval
+	// does. 0 means nobody was reachable.
+	MaxFirstNameRunes int `json:"max_first_name_runes"`
 }
 
 type approvalDTO struct {
@@ -58,7 +62,11 @@ func nonNil(s []string) []string {
 }
 
 func toContentDTO(v campaign.ContentView) contentDTO {
-	return contentDTO{v.Revision, v.Source, v.SMSBody, v.EmailSubject, v.EmailBody}
+	return contentDTO{
+		Revision: v.Revision, Source: v.Source,
+		SMSBody: v.SMSBody, EmailSubject: v.EmailSubject, EmailBody: v.EmailBody,
+		MaxFirstNameRunes: v.MaxFirstNameRunes,
+	}
 }
 
 func toDTO(c campaign.Campaign) campaignDTO {

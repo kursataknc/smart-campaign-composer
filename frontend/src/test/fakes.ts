@@ -3,7 +3,7 @@ import type { Client } from '../api/client'
 import type { Campaign, Content, StreamEvent } from '../api/types'
 
 export function makeContent(over: Partial<Content> = {}): Content {
-  return { revision: 1, source: 'llm', sms_body: 'Hi {{first_name}}', email_subject: 'Subject', email_body: 'Body', ...over }
+  return { revision: 1, source: 'llm', sms_body: 'Hi {{first_name}}', email_subject: 'Subject', email_body: 'Body', max_first_name_runes: 0, ...over }
 }
 
 export function makeCampaign(over: Partial<Campaign> = {}): Campaign {

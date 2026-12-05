@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { runeCount } from './runes'
-import { analyzeTemplate, briefProblem, estimateRunes, FIRST_NAME_FALLBACK_RUNES } from './template'
+import { analyzeTemplate, briefProblem, estimateRunes, FIRST_NAME_FALLBACK_RUNES, nameRunes } from './template'
 
 describe('analyzeTemplate', () => {
   it('finds distinct known variables in order, trimming spaces like the backend', () => {
@@ -48,19 +48,38 @@ describe('briefProblem', () => {
 
 describe('estimateRunes', () => {
   it('counts a known variable at its fallback length (10), not as typed (14)', () => {
-    expect(estimateRunes('{{first_name}}')).toBe(10)
-    expect(estimateRunes('{{ first_name }}')).toBe(10)
-    expect(estimateRunes('{{first_name}}' + 'a'.repeat(150))).toBe(160)
-    expect(estimateRunes('Hi {{first_name}}, {{first_name}}')).toBe(3 + 10 + 2 + 10)
+    expect(estimateRunes('{{first_name}}', 10)).toBe(10)
+    expect(estimateRunes('{{ first_name }}', 10)).toBe(10)
+    expect(estimateRunes('{{first_name}}' + 'a'.repeat(150), 10)).toBe(160)
+    expect(estimateRunes('Hi {{first_name}}, {{first_name}}', 10)).toBe(3 + 10 + 2 + 10)
   })
 
   it('counts unknown or malformed markers as typed and plain text in code points', () => {
-    expect(estimateRunes('{{city}}')).toBe(8)
-    expect(estimateRunes('{{first_name')).toBe(12)
-    expect(estimateRunes('😀😀')).toBe(2)
+    expect(estimateRunes('{{city}}', 10)).toBe(8)
+    expect(estimateRunes('{{first_name', 10)).toBe(12)
+    expect(estimateRunes('😀😀', 10)).toBe(2)
   })
 
   it('the fallback length equals the backend fallback word', () => {
     expect(runeCount('Müşterimiz')).toBe(FIRST_NAME_FALLBACK_RUNES)
+  })
+})
+
+describe('nameRunes', () => {
+  it.each([
+    [0, 10],
+    [7, 10],
+    [25, 25],
+    [undefined, 10],
+    [-3, 10],
+    [12.5, 10],
+    [Number.NaN, 10],
+    ['25', 10],
+  ])('counts a stored value of %s as %i', (stored, want) => {
+    expect(nameRunes(stored as number | undefined)).toBe(want)
+  })
+
+  it('is what a filled variable counts for', () => {
+    expect(estimateRunes('{{first_name}} {{ first_name }}', 25)).toBe(51)
   })
 })

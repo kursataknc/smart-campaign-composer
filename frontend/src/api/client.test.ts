@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { ApiError, messageFor, errorFromResponse } from './errors'
-import { createClient } from './client'
+import { createClient, parseStreamEvent } from './client'
 import type { StreamEvent } from './types'
 
 type Call = { url: string; init?: RequestInit }
@@ -117,7 +117,7 @@ describe('streamContent typing', () => {
     for await (const e of c.streamContent('abc', new AbortController().signal)) out.push(e)
     return out
   }
-  const content = { revision: 4, source: 'llm', sms_body: 's', email_subject: 'e', email_body: 'b' }
+  const content = { revision: 4, source: 'llm', sms_body: 's', email_subject: 'e', email_body: 'b', max_first_name_runes: 25 }
 
   it('types preview, retry, final and error events', async () => {
     const got = await run(
@@ -166,6 +166,24 @@ describe('streamContent typing', () => {
 
   it('rejects a final without a numeric revision as bad_event', async () => {
     expect(await run('event: final\ndata: {"content":{"sms_body":"x"},"repaired":false}\n\n')).toEqual([{ kind: 'error', code: 'bad_event' }])
+  })
+})
+
+describe('the name budget of a content revision', () => {
+  const content = { revision: 1, source: 'llm', sms_body: 's', email_subject: 'j', email_body: 'b' }
+  const final = (extra: object) => parseStreamEvent('final', JSON.stringify({ content: { ...content, ...extra }, repaired: false }))
+
+  it('is kept from the final event', () => {
+    expect(final({ max_first_name_runes: 25 })).toMatchObject({ content: { max_first_name_runes: 25 } })
+  })
+
+  it.each([{}, { max_first_name_runes: '25' }, { max_first_name_runes: -1 }, { max_first_name_runes: 2.5 }])('is 0, and the event still accepted, for %j', (extra) => {
+    expect(final(extra)).toMatchObject({ kind: 'final', content: { max_first_name_runes: 0 } })
+  })
+
+  it('is kept from a campaign read', async () => {
+    const c = createClient({ fetchImpl: fakeFetch(() => json({ content: { ...content, max_first_name_runes: 25 } })) })
+    expect((await c.getCampaign('a')).content?.max_first_name_runes).toBe(25)
   })
 })
 

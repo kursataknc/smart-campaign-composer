@@ -64,6 +64,7 @@ export const textPairs: [keyof Palette, keyof Palette, number][] = [
   ['danger', 'dangerBg', 4.5],
   ['danger', 'surface', 4.5],
   ['warn', 'warnBg', 4.5],
+  ['warn', 'surface', 4.5],
   ['ok', 'okBg', 4.5],
   ['border', 'surface', 3],
   ['border', 'bg', 3],

@@ -197,3 +197,45 @@ func TestEdit_Preconditions(t *testing.T) {
 		t.Errorf("approved: %v", err)
 	}
 }
+
+// A stored revision keeps the name budget it was validated with, which is what
+// approval uses; only a new revision sees today's audience.
+func TestNameBudget_AudienceChangesAfterRevision(t *testing.T) {
+	e, id := draftEnv(t)
+	ctx := context.Background()
+	long := content.Content{SMSBody: strings.Repeat("x", 106) + "{{first_name}}", EmailSubject: "s", EmailBody: "b"}
+	short := content.Content{SMSBody: "Selam {{first_name}}", EmailSubject: "s", EmailBody: "b"}
+	stored := func() int {
+		t.Helper()
+		c, err := e.svc.Get(ctx, id)
+		if err != nil || c.Content == nil {
+			t.Fatalf("get: %+v, %v", c, err)
+		}
+		return c.Content.MaxFirstNameRunes
+	}
+	save := func(c content.Content, want int) {
+		t.Helper()
+		v, err := e.svc.EditContent(ctx, id, c)
+		if err != nil || v.MaxFirstNameRunes != want {
+			t.Fatalf("edit: budget %d, %v; want %d", v.MaxFirstNameRunes, err, want)
+		}
+	}
+
+	save(short, 6)
+	addUser(t, e.pool, userSpec{ID: 9, First: strings.Repeat("n", 70), SMS: "granted", Email: "granted", CartDaysAgo: 2})
+	if got := stored(); got != 6 {
+		t.Errorf("after a longer name joined, the stored budget = %d, want 6", got)
+	}
+	if _, err := e.svc.EditContent(ctx, id, long); !errors.Is(err, content.ErrOverLimit) {
+		t.Errorf("edit with the longer name = %v, want ErrOverLimit", err)
+	}
+	save(short, 70)
+
+	if _, err := e.pool.Exec(ctx, `UPDATE channel_consents SET status = 'revoked' WHERE user_id = 9`); err != nil {
+		t.Fatal(err)
+	}
+	if got := stored(); got != 70 {
+		t.Errorf("after the longest name left, the stored budget = %d, want 70", got)
+	}
+	save(long, 6)
+}

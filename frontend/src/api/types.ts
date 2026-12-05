@@ -17,6 +17,9 @@ export interface Content {
   sms_body: string
   email_subject: string
   email_body: string
+  // Longest first name, in code points, this revision was validated with: what
+  // approval uses. 0 when nobody was reachable.
+  max_first_name_runes: number
 }
 
 export interface ContentFields {
