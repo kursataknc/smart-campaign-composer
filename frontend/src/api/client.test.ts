@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { ApiError, messageFor } from './errors'
+import { ApiError, messageFor, errorFromResponse } from './errors'
 import { createClient, parseStreamEvent } from './client'
 import type { StreamEvent } from './types'
 
@@ -184,5 +184,16 @@ describe('the name budget of a content revision', () => {
   it('is kept from a campaign read', async () => {
     const c = createClient({ fetchImpl: fakeFetch(() => json({ content: { ...content, max_first_name_runes: 25 } })) })
     expect((await c.getCampaign('a')).content?.max_first_name_runes).toBe(25)
+  })
+})
+
+describe('the reason of brief_unsupported', () => {
+  const answer = (code: string, reason: unknown) =>
+    new Response(JSON.stringify({ error: { code, message: 'm', reason } }), { status: 422, headers: { 'Content-Type': 'application/json' } })
+
+  it('is read for that code only, and only as a string', async () => {
+    expect((await errorFromResponse(answer('brief_unsupported', 'no age'))).reason).toBe('no age')
+    expect((await errorFromResponse(answer('brief_unsupported', { a: 1 }))).reason).toBeUndefined()
+    expect((await errorFromResponse(answer('llm_refused', 'no age'))).reason).toBeUndefined()
   })
 })

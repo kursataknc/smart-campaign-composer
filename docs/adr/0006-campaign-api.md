@@ -48,3 +48,6 @@ Phase 5 connects the marketer to Phases 3-4: brief -> audience and size -> strea
 
 ## Updated (2026-12-03)
 - "Nothing is sent yet" and the notes for Phase 6 describe the state at that time. The dispatcher exists ([ADR-0007](0007-queue-and-dispatch.md)) and completes campaigns with no messages.
+
+## Updated (2026-12-06)
+- **One exception to "one fixed message per code":** `422 brief_unsupported` also carries `reason`, the model's own sentence about which part of the brief cannot be expressed. It is bounded to one line of 200 code points without control or invisible characters, shown as plain text and never logged ([ADR-0009](0009-real-model-eval-and-strict.md)).

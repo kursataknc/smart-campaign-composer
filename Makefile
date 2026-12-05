@@ -1,5 +1,5 @@
 # Compatible with GNU Make 3.81 (macOS default): no .ONESHELL, no $(file ...).
-.PHONY: help up down logs test test-scripts test-backend test-frontend frontend-install test-proxy e2e seed scrub-sessions
+.PHONY: help up down logs eval-live test test-scripts test-backend test-frontend frontend-install test-proxy e2e seed scrub-sessions
 
 # Host ports and dev database credentials: environment, then .env, then default
 # (the same values docker compose uses).
@@ -15,6 +15,7 @@ help:
 	@echo "make down            stop the stack AND DELETE the database volume"
 	@echo "make logs            follow the logs of all services"
 	@echo "make test            script, backend and frontend tests (no API key needed)"
+	@echo "make eval-live       BILLED: real-model evaluation (EVAL_OUT=..., EVAL_MAX_USD=3)"
 	@echo "make test-scripts    shell script tests only"
 	@echo "make test-backend    Go tests against a throwaway Postgres"
 	@echo "make test-frontend   vitest (installs npm dependencies when needed)"
@@ -46,7 +47,21 @@ GOTESTFLAGS ?=
 
 test-backend:
 	@docker compose --profile test up -d --wait postgres-test
-	@race=$$(sh scripts/race-flag.sh) || exit 1; cd backend && TEST_DATABASE_URL='$(TEST_DATABASE_URL)' go test -count=1 $$race $(GOTESTFLAGS) ./... > ../.test-backend.log 2>&1; s=$$?; tail -40 ../.test-backend.log; exit $$s
+	@race=$$(sh scripts/race-flag.sh) || exit 1; cd backend && go vet -tags live ./internal/llm && TEST_DATABASE_URL='$(TEST_DATABASE_URL)' go test -count=1 $$race $(GOTESTFLAGS) ./... > ../.test-backend.log 2>&1; s=$$?; tail -40 ../.test-backend.log; exit $$s
+
+# BILLED. Calls the real API with the key from the environment or .env; the
+# recipe is silent so the key is never echoed. Not part of test or CI.
+EVAL_MAX_USD ?= 3
+EVAL_RUNS ?= 3
+EVAL_HOLDOUT ?=
+EVAL_MODELS ?=
+EVAL_OUT ?=
+eval-live:
+	@test -n '$(EVAL_OUT)' || { echo "set EVAL_OUT=<result file>" >&2; exit 2; }
+	@cd backend && ANTHROPIC_API_KEY="$$(sh ../scripts/env-get.sh ANTHROPIC_API_KEY '')" \
+		EVAL_OUT='$(abspath $(EVAL_OUT))' EVAL_MAX_USD='$(EVAL_MAX_USD)' EVAL_RUNS='$(EVAL_RUNS)' \
+		EVAL_HOLDOUT='$(EVAL_HOLDOUT)' EVAL_MODELS='$(EVAL_MODELS)' EVAL_COMMIT="$$(git rev-parse --short HEAD)" \
+		go test -count=1 -tags live -run 'Live_Eval$$' -v -timeout 60m ./internal/llm
 
 # Installs dependencies only when node_modules is missing or older than the lockfile.
 frontend-install: frontend/node_modules/.package-lock.json

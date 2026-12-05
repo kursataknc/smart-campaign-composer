@@ -41,6 +41,14 @@ REV=$(grep -A1 '^event: final' "$WORK/stream.txt" | grep '^data:' | num revision
 [ -n "$REV" ] || fail "no revision in the final event"
 ok
 
+echo "note: $(grep -c '^event: preview' "$WORK/stream.txt") preview events"
+
+# E2E_KEEP_COPY=1 approves the copy the model wrote (a real-model run); by
+# default the copy is edited first, which also exercises revisions.
+if [ "${E2E_KEEP_COPY:-}" = "1" ]; then
+  REV2=$REV
+else
+
 step="edit content (new revision)"
 code=$(curl -s -o "$WORK/e.json" -w '%{http_code}' -X PUT -H 'Content-Type: application/json' \
   --data '{"sms_body":"Selam {{first_name}}, sepetin seni bekliyor!","email_subject":"Sepetin seni bekliyor","email_body":"Merhaba {{first_name}}, tamamla."}' "$API/campaigns/$ID/content")
@@ -53,6 +61,7 @@ step="approve a stale revision is refused"
 code=$(curl -s -o "$WORK/s.json" -w '%{http_code}' -X POST -H 'Content-Type: application/json' --data "{\"revision\":$REV}" "$API/campaigns/$ID/approve")
 [ "$code" = "409" ] && grep -q '"code":"content_changed"' "$WORK/s.json" || fail "expected 409 content_changed, got $code"
 ok
+fi
 
 step="oversize body gets the backend's JSON error, not nginx's HTML"
 { printf '{"brief":"'; head -c 100000 /dev/zero | tr '\0' 'a'; printf '"}'; } > "$WORK/big.txt"

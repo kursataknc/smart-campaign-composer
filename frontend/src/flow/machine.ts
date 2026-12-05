@@ -3,7 +3,7 @@ import type { Campaign, Content, ContentFields } from '../api/types'
 // The whole page flow as one pure state machine. Components render a state and
 // send events; none of them holds a "can approve" boolean of its own.
 export type FlowState =
-  | { phase: 'empty'; error?: string }
+  | { phase: 'empty'; error?: string; reason?: string }
   | { phase: 'creating' }
   | { phase: 'loading' }
   | { phase: 'notfound' }
@@ -19,7 +19,7 @@ export type FlowState =
 export type FlowEvent =
   | { type: 'create-start' }
   | { type: 'created'; campaign: Campaign }
-  | { type: 'create-failed'; code: string }
+  | { type: 'create-failed'; code: string; reason?: string }
   | { type: 'restore-start' }
   | { type: 'restored'; campaign: Campaign }
   | { type: 'restore-failed'; code: string; status: number }
@@ -52,7 +52,7 @@ export function transition(s: FlowState, e: FlowEvent): FlowState {
     case 'created':
       return s.phase === 'creating' ? { phase: 'audience', campaign: e.campaign } : s
     case 'create-failed':
-      return s.phase === 'creating' ? { phase: 'empty', error: e.code } : s
+      return s.phase === 'creating' ? { phase: 'empty', error: e.code, reason: e.reason } : s
     case 'restore-start':
       return { phase: 'loading' }
     case 'restored':

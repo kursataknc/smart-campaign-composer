@@ -8,6 +8,7 @@ Conversation with the owner is in Turkish. Code, comments, commit messages, READ
 - `make up`: full stack via docker compose (postgres, seed, mock provider, server, frontend); `make down` stops it **and deletes the database volume** (`docker compose stop` keeps it)
 - `make test`: script, backend (`-count=1`, `-race` when a C compiler works) and frontend tests; no API key needed
 - `make test-proxy`: the nginx image (SSE, limits, headers, recreated backend); `make e2e`: full flow against the running stack
+- `make eval-live EVAL_OUT=<new file>`: real-model evaluation (billed, capped; never in CI; only with the owner's approval)
 - `make seed`: reseed fake users
 - `make scrub-sessions`: scan `ai-sessions/` for secrets/PII (must be clean before commit)
 - Makefile must stay GNU Make 3.81 compatible (macOS).

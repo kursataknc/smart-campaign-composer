@@ -56,3 +56,6 @@ Phase 5 must also supply `content.WorstCase{MaxFirstNameRunes}` from `SELECT max
 
 ## Updated (2026-12-03)
 - The manual live run has happened since (Phases 4-5, and again on 2026-12-03). Latest `claude-haiku-5-5` sample: 3 of 11 first segment answers wrapped the rule, 2 repaired, 1 failed visibly (a brief the DSL cannot express); no truncation. The statement above that the real model was unmeasured is out of date; it is still only sampled, not evaluated.
+
+## Updated (2026-12-06)
+- Streaming requests set `eager_input_streaming`; the segment tool also accepts `unsupported` ([ADR-0009](0009-real-model-eval-and-strict.md)). The "closest listed value" instruction is gone. The model has since been evaluated, not only sampled.

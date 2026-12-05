@@ -363,3 +363,28 @@ func TestNewAnthropicModel_DoesNotRetryOnServerErrors(t *testing.T) {
 		t.Fatalf("HTTP requests = %d, want exactly 1", n)
 	}
 }
+
+// Without eager_input_streaming the API holds each tool-input parameter until
+// it is complete, so the copy would appear field by field instead of as it is
+// written. The field means nothing on a request that does not stream.
+func TestAnthropic_EagerInputStreamingOnlyWhenStreaming(t *testing.T) {
+	tool := func(body map[string]any) map[string]any { return body["tools"].([]any)[0].(map[string]any) }
+
+	srv, got := server(t, serveSSE(sse(ToolContent, []string{`{}`}, "tool_use")))
+	req := sampleReq()
+	req.Tool.Name = ToolContent
+	if _, err := newModel(t, srv, AnthropicOptions{}).Call(context.Background(), req, func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := tool(got.body)["eager_input_streaming"].(bool); !v {
+		t.Errorf("streaming request: tool = %v, want eager_input_streaming true", tool(got.body))
+	}
+
+	srv, got = server(t, serveJSON(msgJSON("tool_use", ToolSegment, `{}`)))
+	if _, err := newModel(t, srv, AnthropicOptions{}).Call(context.Background(), sampleReq(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := tool(got.body)["eager_input_streaming"]; ok {
+		t.Errorf("non-streaming request must not send eager_input_streaming: %v", tool(got.body))
+	}
+}

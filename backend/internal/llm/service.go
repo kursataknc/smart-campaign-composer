@@ -36,7 +36,8 @@ type SegmentOutcome struct {
 	Repaired bool
 }
 
-// Segment turns a brief into a validated rule: at most two model calls.
+// Segment turns a brief into a validated rule, or into an UnsupportedError
+// when the model says no rule fits: at most two model calls.
 func (s *Service) Segment(ctx context.Context, campaignID, brief string, cat segment.Catalog) (SegmentOutcome, error) {
 	if err := checkBrief(brief); err != nil {
 		return SegmentOutcome{}, err
@@ -47,12 +48,17 @@ func (s *Service) Segment(ctx context.Context, campaignID, brief string, cat seg
 		Tool: ToolSpec{
 			Name:        ToolSegment,
 			Description: "Emit the audience segment rule for the brief.",
-			Schema:      segment.JSONSchema(),
+			Schema:      segmentToolSchema(),
 		},
 		User: briefUser(brief),
 	}
 	var node segment.Node
+	var reason string
 	validate := func(raw string) []string {
+		if r, claimed, problems := parseUnsupported(raw); claimed {
+			reason = r
+			return problems
+		}
 		n, err := segment.Parse([]byte(raw))
 		if err == nil {
 			err = errors.Join(segment.Validate(n), segment.CheckCatalog(n, cat))
@@ -66,6 +72,9 @@ func (s *Service) Segment(ctx context.Context, campaignID, brief string, cat seg
 	_, repaired, err := s.run(ctx, campaignID, req, nil, nil, validate)
 	if err != nil {
 		return SegmentOutcome{}, err
+	}
+	if reason != "" {
+		return SegmentOutcome{}, &UnsupportedError{Reason: reason, Repaired: repaired}
 	}
 	b, err := segment.Marshal(node)
 	if err != nil { // unreachable: node passed Validate
