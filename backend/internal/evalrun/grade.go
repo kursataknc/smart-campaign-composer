@@ -91,6 +91,12 @@ func Grade(e Expect, rule *segment.Node, runErr error) string {
 			errors.Is(runErr, context.Canceled), errors.Is(runErr, context.DeadlineExceeded):
 			return "infra"
 		}
+		if errors.Is(runErr, llm.ErrUnsupported) {
+			if e.Outcome == "rule" {
+				return "unexpected_error" // a false refusal
+			}
+			return "unsupported"
+		}
 		// Only the model failing visibly counts; anything else is our bug.
 		visible := errors.Is(runErr, llm.ErrInvalidOutput) || errors.Is(runErr, llm.ErrRefused) || errors.Is(runErr, llm.ErrTruncated)
 		if visible && e.Outcome != "rule" {

@@ -54,6 +54,9 @@ type Report struct {
 	Results    []CaseResult `json:"results"`
 }
 
+// grades is every value CaseResult.Grade may have.
+var grades = []string{"ok", "unsupported", "visible_error", "wrong_rule", "unexpected_error", "infra"}
+
 // Summary counts one model and stage. Infra results are outside every other
 // count except cost: a 429 says nothing about the model.
 type Summary struct {
@@ -63,6 +66,7 @@ type Summary struct {
 	OK           int     `json:"ok"`
 	FirstValid   int     `json:"first_valid"`
 	Repaired     int     `json:"repaired"`
+	Unsupported  int     `json:"unsupported"`
 	VisibleError int     `json:"visible_error"`
 	WrongRule    int     `json:"wrong_rule"`
 	Unexpected   int     `json:"unexpected_error"`
@@ -97,6 +101,8 @@ func (r *Report) Summarize() []Summary {
 		switch c.Grade {
 		case "ok":
 			s.OK++
+		case "unsupported":
+			s.Unsupported++
 		case "visible_error":
 			s.VisibleError++
 		case "wrong_rule":
@@ -116,6 +122,11 @@ func (r *Report) Summarize() []Summary {
 // Write saves the report with its summary, through a temporary file, so a
 // killed run leaves the last complete state.
 func (r *Report) Write(path string) error {
+	for _, c := range r.Results {
+		if !slices.Contains(grades, c.Grade) {
+			return fmt.Errorf("evalrun: case %s has unknown grade %q", c.Case, c.Grade)
+		}
+	}
 	r.Summary = r.Summarize()
 	data, err := json.MarshalIndent(r, "", "  ")
 	if err != nil {

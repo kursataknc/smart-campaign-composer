@@ -49,3 +49,14 @@ func TestReportWrite_partialIsMarkedIncomplete(t *testing.T) {
 		t.Fatalf("temp files left: %v", left)
 	}
 }
+
+func TestSummarize_everyGradeLandsInABucket(t *testing.T) {
+	r := Report{Results: []CaseResult{{Model: "m", Stage: "segment", Grade: "unsupported"}}}
+	if got := r.Summarize(); len(got) != 1 || got[0].Unsupported != 1 || got[0].Cases != 1 {
+		t.Fatalf("%+v", got)
+	}
+	r.Results[0].Grade = "typo"
+	if err := r.Write(filepath.Join(t.TempDir(), "r.json")); err == nil {
+		t.Fatal("an unknown grade would vanish from every bucket; Write must refuse")
+	}
+}
