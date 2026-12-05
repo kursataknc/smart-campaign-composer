@@ -168,7 +168,7 @@ A brief can carry a prompt injection, and a model can be wrong. Nothing it retur
 4. **The browser treats it as text.** No `v-html`, a strict CSP, previews cannot be approved.
 5. **Every call is audited** in `llm_calls`; a call that cannot be recorded fails. The API key is never logged.
 
-Characters are Unicode code points (`İ` is 1, a decomposed `ş` is 2), the same in Go and in the browser through one shared fixture. They are not GSM-7/UCS-2 SMS segments. The browser counter counts `{{first_name}}` as the longest first name the revision was validated with (a number, never a name; at least 10) and only warns when that does not fit; the server has the last word.
+Characters are Unicode code points (`İ` is 1, a decomposed `ş` is 2), the same in Go and in the browser through one shared fixture. They are not GSM-7/UCS-2 SMS segments. The browser counter counts `{{first_name}}` as the longest first name the revision was validated with (a number, never a name; at least 10). A text that does not fit that gets a warning; Save closes only when it is over even at 10, and the server has the last word.
 
 ### What the real model did
 
