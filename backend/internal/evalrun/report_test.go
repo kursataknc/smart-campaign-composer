@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -58,5 +59,23 @@ func TestSummarize_everyGradeLandsInABucket(t *testing.T) {
 	r.Results[0].Grade = "typo"
 	if err := r.Write(filepath.Join(t.TempDir(), "r.json")); err == nil {
 		t.Fatal("an unknown grade would vanish from every bucket; Write must refuse")
+	}
+}
+
+// API error text names the request and the account, and result files are
+// committed without being edited by hand.
+func TestReportWrite_redactsAccountIdentifiers(t *testing.T) {
+	const leak = "POST: 529 (Request-ID: req_011AbCdEfGhIjKlMnOpQrStU) (Workspace-ID: wrkspc_01AbCdEfGhIjKlMnOpQrStUv)"
+	p := filepath.Join(t.TempDir(), "r.json")
+	r := Report{StopReason: leak, Results: []CaseResult{{Case: "a", Grade: "infra", Error: leak, Calls: []CallResult{{Errors: []string{leak}}}}}}
+	if err := r.Write(p); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := string(data); strings.Contains(s, "req_011") || strings.Contains(s, "wrkspc_01") || !strings.Contains(s, "529") {
+		t.Fatalf("%s", s)
 	}
 }

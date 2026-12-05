@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"regexp"
 	"slices"
 
 	"smartcampaign/internal/llm"
@@ -53,6 +54,9 @@ type Report struct {
 	Summary    []Summary    `json:"summary"`
 	Results    []CaseResult `json:"results"`
 }
+
+// accountID matches the ids scripts/scrub-sessions.sh flags.
+var accountID = regexp.MustCompile(`(wrkspc|req)_[0-9][A-Za-z0-9]{15,}`)
 
 // grades is every value CaseResult.Grade may have.
 var grades = []string{"ok", "unsupported", "visible_error", "wrong_rule", "unexpected_error", "infra"}
@@ -132,6 +136,8 @@ func (r *Report) Write(path string) error {
 	if err != nil {
 		return fmt.Errorf("evalrun: encode report: %w", err)
 	}
+	// Provider error text names the request and the account.
+	data = accountID.ReplaceAll(data, []byte("${1}_redacted"))
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, append(data, '\n'), 0o644); err != nil {
 		return fmt.Errorf("evalrun: %w", err)
