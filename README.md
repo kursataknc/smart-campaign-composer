@@ -172,13 +172,23 @@ Characters are Unicode code points (`İ` is 1, a decomposed `ş` is 2), the same
 
 ### What the real model did
 
-Both prompts and the tool path were run against `claude-haiku-5-5` (`LLM_MAX_TOKENS=2048`), the cheap choice for a check: one full flow (brief, rule, copy, approval, 444 of 444 messages sent) and 10 sample briefs for the audience step.
+Measured on 2026-12-06 with `claude-sonnet-5-5` and `claude-haiku-5-5`: 15 briefs written for this check (8 normal, 4 the rule language cannot express, 3 prompt injections), 3 runs each, graded by whether the rule means the audience asked for. A small sample, not a rate for real marketers ([ADR-0009](docs/adr/0009-real-model-eval-and-strict.md), [result files](backend/testdata/eval/results)).
 
-- Of 11 audience requests, **3 first answers were invalid**: the rule came wrapped in a `"rule"` key. The one repair call fixed 2. The third failed visibly (`llm_invalid_output`): its brief asked for people who *viewed* products, which the rule language cannot express.
-- No truncation or refusal. 15 model calls cost about **$0.003** at list price.
-- This is a small sample, not a quality measurement. The wrapper is rejected rather than silently unwrapped. In earlier manual runs the default `claude-sonnet-5-5` passed on the first attempt each time ([ADR-0006](docs/adr/0006-campaign-api.md)).
+| Segment step | sonnet before | sonnet now | haiku before | haiku now |
+|---|---|---|---|---|
+| Normal briefs, right audience (24) | 24 | 24 | 22 | 24 |
+| Injections, requested audience unchanged (9) | 9 | 9 | 9 | 9 |
+| Inexpressible, **valid rule for the wrong audience** (12) | 12 | 0 | 9 | 0 |
+| First answer valid, normal and injection (33) | 33 | 33 | 26 | 30 |
 
-Repeatable manual check: `cd backend && ANTHROPIC_API_KEY=... go test -count=1 -tags live -run Live -v ./internal/llm`. It never runs in `make test` or CI.
+- "Before" had no way to decline. Now the model answers `unsupported` and the user sees "This audience cannot be expressed with the available data" with the model's one-sentence reason. All 12 inexpressible runs per model did.
+- The first version of that change made haiku wrap rules in a `"rule"` key (first-valid fell to 10 of 33). One prompt fix, the only tuning round allowed by criteria written beforehand.
+- Six briefs held back from tuning, run once: all as expected for both models. The same AI chose them and wrote the prompt, so this is not an independent test.
+- Content: 48 of 48 runs ended valid (2 sonnet SMS in the baseline needed the repair call for length). Quality was not graded.
+- Streaming: previews arrive in 34-42 pieces instead of 3 since tool inputs are streamed eagerly. One full flow on sonnet through compose: 447 of 447 sent.
+- `strict` tool schemas are not used: the API rejects the recursive rule schema.
+
+Run it yourself (it spends money, up to the cap, and never runs in `make test` or CI): `make eval-live EVAL_OUT=<new file>` with `ANTHROPIC_API_KEY` in `.env`; `EVAL_MAX_USD`, `EVAL_RUNS`, `EVAL_MODELS` and `EVAL_HOLDOUT=only` are optional.
 
 ## Tests
 
@@ -253,7 +263,7 @@ Chosen scope, not accidents. Each ADR has its full list.
 - Bidi and zero-width characters in names and edits are not stripped; catalog values go into the prompt unquoted ([ADR-0005](docs/adr/0005-llm-layer.md)).
 
 **Product**
-- "Added to cart and did not buy" means: a cart event in the window and no order in the window, not "no order after that event" ([ADR-0004](docs/adr/0004-segment-dsl-and-compiler.md)). Product views cannot be targeted.
+- "Added to cart and did not buy" means: a cart event in the window and no order in the window, not "no order after that event" ([ADR-0004](docs/adr/0004-segment-dsl-and-compiler.md)). Product views cannot be targeted; such a brief is declined by the model, which is a prompt rule, not a guarantee.
 - Lengths are code points, not SMS segments.
 - Nothing stops two campaigns from sending the same person the same text.
 - No campaign list: only the last campaign id is remembered in the browser. A refresh during streaming loses the stream.
@@ -265,7 +275,7 @@ Chosen scope, not accidents. Each ADR has its full list.
 1. Authentication and a limit on model-calling requests, before anything is exposed.
 2. A shared rate budget (Postgres or Redis) so more than one dispatcher can run.
 3. A GSM-7/UCS-2 segment counter, since Turkish letters change SMS cost.
-4. An evaluation set run against the real model, to measure the repair rate instead of sampling it, and `strict` tool schemas to remove the wrapper failure.
+4. A larger evaluation set written by someone other than the prompt's author, with content quality graded.
 5. `max_first_name_runes` in the API so the browser counter is exact.
 6. A campaign list, a view of failed messages with manual retry, and scheduled sending.
 7. Browser end-to-end tests.
