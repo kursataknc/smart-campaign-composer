@@ -315,6 +315,11 @@ func TestSegmentSystem_SaysTheInputIsTheRuleItself(t *testing.T) {
 	if !strings.Contains(segmentSystem, want) {
 		t.Fatalf("segment system prompt lacks %q", want)
 	}
+	// "do not wrap it" alone was ignored once the schema gained a second root
+	// key (haiku, 22 of 33 first answers), so the shapes are shown.
+	if !strings.Contains(segmentSystem, `There is no "rule" key`) {
+		t.Error("the prompt must name the wrapper it must not use")
+	}
 	if strings.Contains(segmentSystem, "A node is") {
 		t.Fatal(`the prompt still calls the rule a "node"`)
 	}
