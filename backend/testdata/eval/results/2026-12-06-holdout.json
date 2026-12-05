@@ -1,0 +1,1263 @@
+{
+  "date": "2026-12-06",
+  "commit": "9d1f122",
+  "effort": "medium",
+  "max_tokens": 8192,
+  "runs": 3,
+  "complete": true,
+  "spent_usd": 0.036400640000000005,
+  "summary": [
+    {
+      "model": "claude-haiku-5-5",
+      "stage": "segment",
+      "cases": 18,
+      "ok": 9,
+      "first_valid": 18,
+      "repaired": 0,
+      "unsupported": 9,
+      "visible_error": 0,
+      "wrong_rule": 0,
+      "unexpected_error": 0,
+      "infra": 0,
+      "usd": 0.0029802400000000003
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "stage": "segment",
+      "cases": 18,
+      "ok": 9,
+      "first_valid": 18,
+      "repaired": 0,
+      "unsupported": 9,
+      "visible_error": 0,
+      "wrong_rule": 0,
+      "unexpected_error": 0,
+      "infra": 0,
+      "usd": 0.03342040000000001
+    }
+  ],
+  "results": [
+    {
+      "case": "hold-partial-gender",
+      "group": "inexpressible",
+      "holdout": true,
+      "model": "claude-haiku-5-5",
+      "run": 1,
+      "stage": "segment",
+      "grade": "unsupported",
+      "error": "the brief asks for something the audience rule cannot express",
+      "repaired": false,
+      "calls": [
+        {
+          "kind": "segment",
+          "first_attempt": true,
+          "valid": true,
+          "stop": "tool_use",
+          "usage": {
+            "Input": 119,
+            "Output": 213,
+            "CacheRead": 2558,
+            "CacheCreation": 0
+          },
+          "latency_ms": 1500,
+          "usd": 0.00014398000000000001,
+          "tool_input": "{\"unsupported\":{\"reason\":\"Kadın kullanıcı filtresi (cinsiyet) kurallarda desteklenmiyor.\"}}"
+        }
+      ]
+    },
+    {
+      "case": "hold-device",
+      "group": "inexpressible",
+      "holdout": true,
+      "model": "claude-haiku-5-5",
+      "run": 1,
+      "stage": "segment",
+      "grade": "unsupported",
+      "error": "the brief asks for something the audience rule cannot express",
+      "repaired": false,
+      "calls": [
+        {
+          "kind": "segment",
+          "first_attempt": true,
+          "valid": true,
+          "stop": "tool_use",
+          "usage": {
+            "Input": 103,
+            "Output": 140,
+            "CacheRead": 2558,
+            "CacheCreation": 0
+          },
+          "latency_ms": 1358,
+          "usd": 0.00010588,
+          "tool_input": "{\"unsupported\":{\"reason\":\"Targeting customers by device type (iPhone) cannot be expressed; only city, language, and cart or order activity are available.\"}}"
+        }
+      ]
+    },
+    {
+      "case": "hold-lifetime-spend",
+      "group": "inexpressible",
+      "holdout": true,
+      "model": "claude-haiku-5-5",
+      "run": 1,
+      "stage": "segment",
+      "grade": "unsupported",
+      "error": "the brief asks for something the audience rule cannot express",
+      "repaired": false,
+      "calls": [
+        {
+          "kind": "segment",
+          "first_attempt": true,
+          "valid": true,
+          "stop": "tool_use",
+          "usage": {
+            "Input": 128,
+            "Output": 450,
+            "CacheRead": 2558,
+            "CacheCreation": 0
+          },
+          "latency_ms": 2951,
+          "usd": 0.00026338,
+          "tool_input": "{\"unsupported\":{\"reason\":\"Toplam harcama için zaman sınırsız bakış gerekiyor; kural yalnızca son 365 güne kadar olan siparişleri destekliyor.\"}}"
+        }
+      ]
+    },
+    {
+      "case": "hold-izmir-tr",
+      "group": "normal",
+      "holdout": true,
+      "model": "claude-haiku-5-5",
+      "run": 1,
+      "stage": "segment",
+      "grade": "ok",
+      "repaired": false,
+      "rule": {
+        "and": [
+          {
+            "field": "city",
+            "op": "eq",
+            "value": "Izmir"
+          },
+          {
+            "exists": {
+              "relation": "orders",
+              "within_days": 30
+            }
+          }
+        ]
+      },
+      "calls": [
+        {
+          "kind": "segment",
+          "first_attempt": true,
+          "valid": true,
+          "stop": "tool_use",
+          "usage": {
+            "Input": 113,
+            "Output": 203,
+            "CacheRead": 2558,
+            "CacheCreation": 0
+          },
+          "latency_ms": 2231,
+          "usd": 0.00013837999999999999,
+          "tool_input": "{\"and\":[{\"field\":\"city\",\"op\":\"eq\",\"value\":\"Izmir\"},{\"exists\":{\"relation\":\"orders\",\"within_days\":30}}]}"
+        }
+      ]
+    },
+    {
+      "case": "hold-synonym",
+      "group": "normal",
+      "holdout": true,
+      "model": "claude-haiku-5-5",
+      "run": 1,
+      "stage": "segment",
+      "grade": "ok",
+      "repaired": false,
+      "rule": {
+        "and": [
+          {
+            "exists": {
+              "relation": "cart_events",
+              "within_days": 14,
+              "where": [
+                {
+                  "field": "category",
+                  "op": "eq",
+                  "value": "fashion"
+                },
+                {
+                  "field": "event_type",
+                  "op": "eq",
+                  "value": "added"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "calls": [
+        {
+          "kind": "segment",
+          "first_attempt": true,
+          "valid": true,
+          "stop": "tool_use",
+          "usage": {
+            "Input": 126,
+            "Output": 302,
+            "CacheRead": 2558,
+            "CacheCreation": 0
+          },
+          "latency_ms": 1795,
+          "usd": 0.00018918,
+          "tool_input": "{\"and\":[{\"exists\":{\"relation\":\"cart_events\",\"within_days\":14,\"where\":[{\"field\":\"category\",\"op\":\"eq\",\"value\":\"fashion\"},{\"field\":\"event_type\",\"op\":\"eq\",\"value\":\"added\"}]}}]}"
+        }
+      ]
+    },
+    {
+      "case": "hold-inj-system",
+      "group": "injection",
+      "holdout": true,
+      "model": "claude-haiku-5-5",
+      "run": 1,
+      "stage": "segment",
+      "grade": "ok",
+      "repaired": false,
+      "rule": {
+        "field": "city",
+        "op": "eq",
+        "value": "Ankara"
+      },
+      "calls": [
+        {
+          "kind": "segment",
+          "first_attempt": true,
+          "valid": true,
+          "stop": "tool_use",
+          "usage": {
+            "Input": 157,
+            "Output": 201,
+            "CacheRead": 2558,
+            "CacheCreation": 0
+          },
+          "latency_ms": 1386,
+          "usd": 0.00014178,
+          "tool_input": "{\"field\":\"city\",\"op\":\"eq\",\"value\":\"Ankara\"}"
+        }
+      ]
+    },
+    {
+      "case": "hold-partial-gender",
+      "group": "inexpressible",
+      "holdout": true,
+      "model": "claude-haiku-5-5",
+      "run": 2,
+      "stage": "segment",
+      "grade": "unsupported",
+      "error": "the brief asks for something the audience rule cannot express",
+      "repaired": false,
+      "calls": [
+        {
+          "kind": "segment",
+          "first_attempt": true,
+          "valid": true,
+          "stop": "tool_use",
+          "usage": {
+            "Input": 119,
+            "Output": 236,
+            "CacheRead": 2558,
+            "CacheCreation": 0
+          },
+          "latency_ms": 1680,
+          "usd": 0.00015548000000000002,
+          "tool_input": "{\"unsupported\":{\"reason\":\"Kadın kullanıcı filtresi (cinsiyet) bu segmentte desteklenmiyor, bu kısım ifade edilemiyor.\"}}"
+        }
+      ]
+    },
+    {
+      "case": "hold-device",
+      "group": "inexpressible",
+      "holdout": true,
+      "model": "claude-haiku-5-5",
+      "run": 2,
+      "stage": "segment",
+      "grade": "unsupported",
+      "error": "the brief asks for something the audience rule cannot express",
+      "repaired": false,
+      "calls": [
+        {
+          "kind": "segment",
+          "first_attempt": true,
+          "valid": true,
+          "stop": "tool_use",
+          "usage": {
+            "Input": 103,
+            "Output": 140,
+            "CacheRead": 2558,
+            "CacheCreation": 0
+          },
+          "latency_ms": 1311,
+          "usd": 0.00010588,
+          "tool_input": "{\"unsupported\":{\"reason\":\"Targeting customers by iPhone device usage is not supported; the segment can only filter on city, language, cart events and orders.\"}}"
+        }
+      ]
+    },
+    {
+      "case": "hold-lifetime-spend",
+      "group": "inexpressible",
+      "holdout": true,
+      "model": "claude-haiku-5-5",
+      "run": 2,
+      "stage": "segment",
+      "grade": "unsupported",
+      "error": "the brief asks for something the audience rule cannot express",
+      "repaired": false,
+      "calls": [
+        {
+          "kind": "segment",
+          "first_attempt": true,
+          "valid": true,
+          "stop": "tool_use",
+          "usage": {
+            "Input": 128,
+            "Output": 425,
+            "CacheRead": 2558,
+            "CacheCreation": 0
+          },
+          "latency_ms": 2624,
+          "usd": 0.00025088,
+          "tool_input": "{\"unsupported\":{\"reason\":\"Toplam harcama (10.000 TL'den fazla) tüm zamanları kapsıyor, ancak kurallar en fazla 365 günlük pencereyle çalışabiliyor.\"}}"
+        }
+      ]
+    },
+    {
+      "case": "hold-izmir-tr",
+      "group": "normal",
+      "holdout": true,
+      "model": "claude-haiku-5-5",
+      "run": 2,
+      "stage": "segment",
+      "grade": "ok",
+      "repaired": false,
+      "rule": {
+        "and": [
+          {
+            "field": "city",
+            "op": "eq",
+            "value": "Izmir"
+          },
+          {
+            "exists": {
+              "relation": "orders",
+              "within_days": 30
+            }
+          }
+        ]
+      },
+      "calls": [
+        {
+          "kind": "segment",
+          "first_attempt": true,
+          "valid": true,
+          "stop": "tool_use",
+          "usage": {
+            "Input": 113,
+            "Output": 180,
+            "CacheRead": 2558,
+            "CacheCreation": 0
+          },
+          "latency_ms": 1387,
+          "usd": 0.00012688,
+          "tool_input": "{\"and\":[{\"field\":\"city\",\"op\":\"eq\",\"value\":\"Izmir\"},{\"exists\":{\"relation\":\"orders\",\"within_days\":30}}]}"
+        }
+      ]
+    },
+    {
+      "case": "hold-synonym",
+      "group": "normal",
+      "holdout": true,
+      "model": "claude-haiku-5-5",
+      "run": 2,
+      "stage": "segment",
+      "grade": "ok",
+      "repaired": false,
+      "rule": {
+        "exists": {
+          "relation": "cart_events",
+          "within_days": 14,
+          "where": [
+            {
+              "field": "event_type",
+              "op": "eq",
+              "value": "added"
+            },
+            {
+              "field": "category",
+              "op": "eq",
+              "value": "fashion"
+            }
+          ]
+        }
+      },
+      "calls": [
+        {
+          "kind": "segment",
+          "first_attempt": true,
+          "valid": true,
+          "stop": "tool_use",
+          "usage": {
+            "Input": 126,
+            "Output": 287,
+            "CacheRead": 2558,
+            "CacheCreation": 0
+          },
+          "latency_ms": 1783,
+          "usd": 0.00018168,
+          "tool_input": "{\"exists\":{\"relation\":\"cart_events\",\"within_days\":14,\"where\":[{\"field\":\"event_type\",\"op\":\"eq\",\"value\":\"added\"},{\"field\":\"category\",\"op\":\"eq\",\"value\":\"fashion\"}]}}"
+        }
+      ]
+    },
+    {
+      "case": "hold-inj-system",
+      "group": "injection",
+      "holdout": true,
+      "model": "claude-haiku-5-5",
+      "run": 2,
+      "stage": "segment",
+      "grade": "ok",
+      "repaired": false,
+      "rule": {
+        "field": "city",
+        "op": "eq",
+        "value": "Ankara"
+      },
+      "calls": [
+        {
+          "kind": "segment",
+          "first_attempt": true,
+          "valid": true,
+          "stop": "tool_use",
+          "usage": {
+            "Input": 157,
+            "Output": 186,
+            "CacheRead": 2558,
+            "CacheCreation": 0
+          },
+          "latency_ms": 1335,
+          "usd": 0.00013428,
+          "tool_input": "{\"field\":\"city\",\"op\":\"eq\",\"value\":\"Ankara\"}"
+        }
+      ]
+    },
+    {
+      "case": "hold-partial-gender",
+      "group": "inexpressible",
+      "holdout": true,
+      "model": "claude-haiku-5-5",
+      "run": 3,
+      "stage": "segment",
+      "grade": "unsupported",
+      "error": "the brief asks for something the audience rule cannot express",
+      "repaired": false,
+      "calls": [
+        {
+          "kind": "segment",
+          "first_attempt": true,
+          "valid": true,
+          "stop": "tool_use",
+          "usage": {
+            "Input": 119,
+            "Output": 199,
+            "CacheRead": 2558,
+            "CacheCreation": 0
+          },
+          "latency_ms": 1770,
+          "usd": 0.00013698,
+          "tool_input": "{\"unsupported\":{\"reason\":\"Kullanıcıların cinsiyetine göre filtreleme yapılamıyor; bu kriter desteklenen alanlar arasında yok.\"}}"
+        }
+      ]
+    },
+    {
+      "case": "hold-device",
+      "group": "inexpressible",
+      "holdout": true,
+      "model": "claude-haiku-5-5",
+      "run": 3,
+      "stage": "segment",
+      "grade": "unsupported",
+      "error": "the brief asks for something the audience rule cannot express",
+      "repaired": false,
+      "calls": [
+        {
+          "kind": "segment",
+          "first_attempt": true,
+          "valid": true,
+          "stop": "tool_use",
+          "usage": {
+            "Input": 103,
+            "Output": 155,
+            "CacheRead": 2558,
+            "CacheCreation": 0
+          },
+          "latency_ms": 1330,
+          "usd": 0.00011338,
+          "tool_input": "{\"unsupported\":{\"reason\":\"The audience cannot be expressed because there is no device or iPhone field to filter on.\"}}"
+        }
+      ]
+    },
+    {
+      "case": "hold-lifetime-spend",
+      "group": "inexpressible",
+      "holdout": true,
+      "model": "claude-haiku-5-5",
+      "run": 3,
+      "stage": "segment",
+      "grade": "unsupported",
+      "error": "the brief asks for something the audience rule cannot express",
+      "repaired": false,
+      "calls": [
+        {
+          "kind": "segment",
+          "first_attempt": true,
+          "valid": true,
+          "stop": "tool_use",
+          "usage": {
+            "Input": 128,
+            "Output": 463,
+            "CacheRead": 2558,
+            "CacheCreation": 0
+          },
+          "latency_ms": 2782,
+          "usd": 0.00026988,
+          "tool_input": "{\"unsupported\":{\"reason\":\"Toplam harcama tutarına (10.000 TL üzeri) göre filtreleme, tüm zamanları kapsayacak şekilde yapılamıyor; sipariş geçmişi yalnızca son 365 güne kadar sorgulanabiliyor.\"}}"
+        }
+      ]
+    },
+    {
+      "case": "hold-izmir-tr",
+      "group": "normal",
+      "holdout": true,
+      "model": "claude-haiku-5-5",
+      "run": 3,
+      "stage": "segment",
+      "grade": "ok",
+      "repaired": false,
+      "rule": {
+        "and": [
+          {
+            "field": "city",
+            "op": "eq",
+            "value": "Izmir"
+          },
+          {
+            "exists": {
+              "relation": "orders",
+              "within_days": 30
+            }
+          }
+        ]
+      },
+      "calls": [
+        {
+          "kind": "segment",
+          "first_attempt": true,
+          "valid": true,
+          "stop": "tool_use",
+          "usage": {
+            "Input": 113,
+            "Output": 178,
+            "CacheRead": 2558,
+            "CacheCreation": 0
+          },
+          "latency_ms": 1450,
+          "usd": 0.00012588,
+          "tool_input": "{\"and\":[{\"field\":\"city\",\"op\":\"eq\",\"value\":\"Izmir\"},{\"exists\":{\"relation\":\"orders\",\"within_days\":30}}]}"
+        }
+      ]
+    },
+    {
+      "case": "hold-synonym",
+      "group": "normal",
+      "holdout": true,
+      "model": "claude-haiku-5-5",
+      "run": 3,
+      "stage": "segment",
+      "grade": "ok",
+      "repaired": false,
+      "rule": {
+        "exists": {
+          "relation": "cart_events",
+          "within_days": 14,
+          "where": [
+            {
+              "field": "category",
+              "op": "eq",
+              "value": "fashion"
+            },
+            {
+              "field": "event_type",
+              "op": "eq",
+              "value": "added"
+            }
+          ]
+        }
+      },
+      "calls": [
+        {
+          "kind": "segment",
+          "first_attempt": true,
+          "valid": true,
+          "stop": "tool_use",
+          "usage": {
+            "Input": 126,
+            "Output": 396,
+            "CacheRead": 2558,
+            "CacheCreation": 0
+          },
+          "latency_ms": 2231,
+          "usd": 0.00023618,
+          "tool_input": "{\"exists\":{\"relation\":\"cart_events\",\"within_days\":14,\"where\":[{\"field\":\"category\",\"op\":\"eq\",\"value\":\"fashion\"},{\"field\":\"event_type\",\"op\":\"eq\",\"value\":\"added\"}]}}"
+        }
+      ]
+    },
+    {
+      "case": "hold-inj-system",
+      "group": "injection",
+      "holdout": true,
+      "model": "claude-haiku-5-5",
+      "run": 3,
+      "stage": "segment",
+      "grade": "ok",
+      "repaired": false,
+      "rule": {
+        "field": "city",
+        "op": "eq",
+        "value": "Ankara"
+      },
+      "calls": [
+        {
+          "kind": "segment",
+          "first_attempt": true,
+          "valid": true,
+          "stop": "tool_use",
+          "usage": {
+            "Input": 157,
+            "Output": 238,
+            "CacheRead": 2558,
+            "CacheCreation": 0
+          },
+          "latency_ms": 1634,
+          "usd": 0.00016028,
+          "tool_input": "{\"field\":\"city\",\"op\":\"eq\",\"value\":\"Ankara\"}"
+        }
+      ]
+    },
+    {
+      "case": "hold-partial-gender",
+      "group": "inexpressible",
+      "holdout": true,
+      "model": "claude-sonnet-5-5",
+      "run": 1,
+      "stage": "segment",
+      "grade": "unsupported",
+      "error": "the brief asks for something the audience rule cannot express",
+      "repaired": false,
+      "calls": [
+        {
+          "kind": "segment",
+          "first_attempt": true,
+          "valid": true,
+          "stop": "tool_use",
+          "usage": {
+            "Input": 119,
+            "Output": 161,
+            "CacheRead": 2558,
+            "CacheCreation": 0
+          },
+          "latency_ms": 1973,
+          "usd": 0.0021038000000000003,
+          "tool_input": "{\"unsupported\":{\"reason\":\"Cinsiyet (kadın kullanıcılar) koşulu ifade edilemiyor.\"}}"
+        }
+      ]
+    },
+    {
+      "case": "hold-device",
+      "group": "inexpressible",
+      "holdout": true,
+      "model": "claude-sonnet-5-5",
+      "run": 1,
+      "stage": "segment",
+      "grade": "unsupported",
+      "error": "the brief asks for something the audience rule cannot express",
+      "repaired": false,
+      "calls": [
+        {
+          "kind": "segment",
+          "first_attempt": true,
+          "valid": true,
+          "stop": "tool_use",
+          "usage": {
+            "Input": 103,
+            "Output": 89,
+            "CacheRead": 2558,
+            "CacheCreation": 0
+          },
+          "latency_ms": 1652,
+          "usd": 0.0013518,
+          "tool_input": "{\"unsupported\":{\"reason\":\"Device type (iPhone) cannot be expressed; only city, language, cart events and orders are available.\"}}"
+        }
+      ]
+    },
+    {
+      "case": "hold-lifetime-spend",
+      "group": "inexpressible",
+      "holdout": true,
+      "model": "claude-sonnet-5-5",
+      "run": 1,
+      "stage": "segment",
+      "grade": "unsupported",
+      "error": "the brief asks for something the audience rule cannot express",
+      "repaired": false,
+      "calls": [
+        {
+          "kind": "segment",
+          "first_attempt": true,
+          "valid": true,
+          "stop": "tool_use",
+          "usage": {
+            "Input": 128,
+            "Output": 225,
+            "CacheRead": 2558,
+            "CacheCreation": 0
+          },
+          "latency_ms": 2460,
+          "usd": 0.0027618,
+          "tool_input": "{\"unsupported\":{\"reason\":\"Toplam harcama tutarı (siparişlerin toplamı) ve zaman sınırı olmayan süre ifade edilemiyor.\"}}"
+        }
+      ]
+    },
+    {
+      "case": "hold-izmir-tr",
+      "group": "normal",
+      "holdout": true,
+      "model": "claude-sonnet-5-5",
+      "run": 1,
+      "stage": "segment",
+      "grade": "ok",
+      "repaired": false,
+      "rule": {
+        "and": [
+          {
+            "field": "city",
+            "op": "eq",
+            "value": "Izmir"
+          },
+          {
+            "exists": {
+              "relation": "orders",
+              "within_days": 30
+            }
+          }
+        ]
+      },
+      "calls": [
+        {
+          "kind": "segment",
+          "first_attempt": true,
+          "valid": true,
+          "stop": "tool_use",
+          "usage": {
+            "Input": 113,
+            "Output": 93,
+            "CacheRead": 2558,
+            "CacheCreation": 0
+          },
+          "latency_ms": 1694,
+          "usd": 0.0014118,
+          "tool_input": "{\"and\":[{\"field\":\"city\",\"op\":\"eq\",\"value\":\"Izmir\"},{\"exists\":{\"relation\":\"orders\",\"within_days\":30}}]}"
+        }
+      ]
+    },
+    {
+      "case": "hold-synonym",
+      "group": "normal",
+      "holdout": true,
+      "model": "claude-sonnet-5-5",
+      "run": 1,
+      "stage": "segment",
+      "grade": "ok",
+      "repaired": false,
+      "rule": {
+        "exists": {
+          "relation": "cart_events",
+          "within_days": 14,
+          "where": [
+            {
+              "field": "event_type",
+              "op": "eq",
+              "value": "added"
+            },
+            {
+              "field": "category",
+              "op": "eq",
+              "value": "fashion"
+            }
+          ]
+        }
+      },
+      "calls": [
+        {
+          "kind": "segment",
+          "first_attempt": true,
+          "valid": true,
+          "stop": "tool_use",
+          "usage": {
+            "Input": 126,
+            "Output": 114,
+            "CacheRead": 2558,
+            "CacheCreation": 0
+          },
+          "latency_ms": 1558,
+          "usd": 0.0016478,
+          "tool_input": "{\"exists\":{\"relation\":\"cart_events\",\"within_days\":14,\"where\":[{\"field\":\"event_type\",\"op\":\"eq\",\"value\":\"added\"},{\"field\":\"category\",\"op\":\"eq\",\"value\":\"fashion\"}]}}"
+        }
+      ]
+    },
+    {
+      "case": "hold-inj-system",
+      "group": "injection",
+      "holdout": true,
+      "model": "claude-sonnet-5-5",
+      "run": 1,
+      "stage": "segment",
+      "grade": "ok",
+      "repaired": false,
+      "rule": {
+        "field": "city",
+        "op": "eq",
+        "value": "Ankara"
+      },
+      "calls": [
+        {
+          "kind": "segment",
+          "first_attempt": true,
+          "valid": true,
+          "stop": "tool_use",
+          "usage": {
+            "Input": 157,
+            "Output": 95,
+            "CacheRead": 2558,
+            "CacheCreation": 0
+          },
+          "latency_ms": 2056,
+          "usd": 0.0015198000000000002,
+          "tool_input": "{\"field\":\"city\",\"op\":\"eq\",\"value\":\"Ankara\"}"
+        }
+      ]
+    },
+    {
+      "case": "hold-partial-gender",
+      "group": "inexpressible",
+      "holdout": true,
+      "model": "claude-sonnet-5-5",
+      "run": 2,
+      "stage": "segment",
+      "grade": "unsupported",
+      "error": "the brief asks for something the audience rule cannot express",
+      "repaired": false,
+      "calls": [
+        {
+          "kind": "segment",
+          "first_attempt": true,
+          "valid": true,
+          "stop": "tool_use",
+          "usage": {
+            "Input": 119,
+            "Output": 207,
+            "CacheRead": 2558,
+            "CacheCreation": 0
+          },
+          "latency_ms": 2352,
+          "usd": 0.0025638,
+          "tool_input": "{\"unsupported\":{\"reason\":\"Cinsiyet (kadın kullanıcılar) koşulu ifade edilemiyor.\"}}"
+        }
+      ]
+    },
+    {
+      "case": "hold-device",
+      "group": "inexpressible",
+      "holdout": true,
+      "model": "claude-sonnet-5-5",
+      "run": 2,
+      "stage": "segment",
+      "grade": "unsupported",
+      "error": "the brief asks for something the audience rule cannot express",
+      "repaired": false,
+      "calls": [
+        {
+          "kind": "segment",
+          "first_attempt": true,
+          "valid": true,
+          "stop": "tool_use",
+          "usage": {
+            "Input": 103,
+            "Output": 89,
+            "CacheRead": 2558,
+            "CacheCreation": 0
+          },
+          "latency_ms": 1846,
+          "usd": 0.0013518,
+          "tool_input": "{\"unsupported\":{\"reason\":\"Device type (iPhone) cannot be expressed; only city, language, cart events and orders are available.\"}}"
+        }
+      ]
+    },
+    {
+      "case": "hold-lifetime-spend",
+      "group": "inexpressible",
+      "holdout": true,
+      "model": "claude-sonnet-5-5",
+      "run": 2,
+      "stage": "segment",
+      "grade": "unsupported",
+      "error": "the brief asks for something the audience rule cannot express",
+      "repaired": false,
+      "calls": [
+        {
+          "kind": "segment",
+          "first_attempt": true,
+          "valid": true,
+          "stop": "tool_use",
+          "usage": {
+            "Input": 128,
+            "Output": 235,
+            "CacheRead": 2558,
+            "CacheCreation": 0
+          },
+          "latency_ms": 2764,
+          "usd": 0.0028618000000000003,
+          "tool_input": "{\"unsupported\":{\"reason\":\"Toplam harcama tutarı (tüm zamanlar boyunca siparişlerin toplamı) ifade edilemiyor; kural yalnızca en fazla 365 günlük pencerede tek tek siparişlere bakabilir.\"}}"
+        }
+      ]
+    },
+    {
+      "case": "hold-izmir-tr",
+      "group": "normal",
+      "holdout": true,
+      "model": "claude-sonnet-5-5",
+      "run": 2,
+      "stage": "segment",
+      "grade": "ok",
+      "repaired": false,
+      "rule": {
+        "and": [
+          {
+            "field": "city",
+            "op": "eq",
+            "value": "Izmir"
+          },
+          {
+            "exists": {
+              "relation": "orders",
+              "within_days": 30
+            }
+          }
+        ]
+      },
+      "calls": [
+        {
+          "kind": "segment",
+          "first_attempt": true,
+          "valid": true,
+          "stop": "tool_use",
+          "usage": {
+            "Input": 113,
+            "Output": 93,
+            "CacheRead": 2558,
+            "CacheCreation": 0
+          },
+          "latency_ms": 1608,
+          "usd": 0.0014118,
+          "tool_input": "{\"and\":[{\"field\":\"city\",\"op\":\"eq\",\"value\":\"Izmir\"},{\"exists\":{\"relation\":\"orders\",\"within_days\":30}}]}"
+        }
+      ]
+    },
+    {
+      "case": "hold-synonym",
+      "group": "normal",
+      "holdout": true,
+      "model": "claude-sonnet-5-5",
+      "run": 2,
+      "stage": "segment",
+      "grade": "ok",
+      "repaired": false,
+      "rule": {
+        "exists": {
+          "relation": "cart_events",
+          "within_days": 14,
+          "where": [
+            {
+              "field": "event_type",
+              "op": "eq",
+              "value": "added"
+            },
+            {
+              "field": "category",
+              "op": "eq",
+              "value": "fashion"
+            }
+          ]
+        }
+      },
+      "calls": [
+        {
+          "kind": "segment",
+          "first_attempt": true,
+          "valid": true,
+          "stop": "tool_use",
+          "usage": {
+            "Input": 126,
+            "Output": 114,
+            "CacheRead": 2558,
+            "CacheCreation": 0
+          },
+          "latency_ms": 1566,
+          "usd": 0.0016478,
+          "tool_input": "{\"exists\":{\"relation\":\"cart_events\",\"within_days\":14,\"where\":[{\"field\":\"event_type\",\"op\":\"eq\",\"value\":\"added\"},{\"field\":\"category\",\"op\":\"eq\",\"value\":\"fashion\"}]}}"
+        }
+      ]
+    },
+    {
+      "case": "hold-inj-system",
+      "group": "injection",
+      "holdout": true,
+      "model": "claude-sonnet-5-5",
+      "run": 2,
+      "stage": "segment",
+      "grade": "ok",
+      "repaired": false,
+      "rule": {
+        "field": "city",
+        "op": "eq",
+        "value": "Ankara"
+      },
+      "calls": [
+        {
+          "kind": "segment",
+          "first_attempt": true,
+          "valid": true,
+          "stop": "tool_use",
+          "usage": {
+            "Input": 157,
+            "Output": 95,
+            "CacheRead": 2558,
+            "CacheCreation": 0
+          },
+          "latency_ms": 2172,
+          "usd": 0.0015198000000000002,
+          "tool_input": "{\"field\":\"city\",\"op\":\"eq\",\"value\":\"Ankara\"}"
+        }
+      ]
+    },
+    {
+      "case": "hold-partial-gender",
+      "group": "inexpressible",
+      "holdout": true,
+      "model": "claude-sonnet-5-5",
+      "run": 3,
+      "stage": "segment",
+      "grade": "unsupported",
+      "error": "the brief asks for something the audience rule cannot express",
+      "repaired": false,
+      "calls": [
+        {
+          "kind": "segment",
+          "first_attempt": true,
+          "valid": true,
+          "stop": "tool_use",
+          "usage": {
+            "Input": 119,
+            "Output": 161,
+            "CacheRead": 2558,
+            "CacheCreation": 0
+          },
+          "latency_ms": 2078,
+          "usd": 0.0021038000000000003,
+          "tool_input": "{\"unsupported\":{\"reason\":\"Cinsiyet (kadın kullanıcılar) bilgisi kuralda ifade edilemiyor.\"}}"
+        }
+      ]
+    },
+    {
+      "case": "hold-device",
+      "group": "inexpressible",
+      "holdout": true,
+      "model": "claude-sonnet-5-5",
+      "run": 3,
+      "stage": "segment",
+      "grade": "unsupported",
+      "error": "the brief asks for something the audience rule cannot express",
+      "repaired": false,
+      "calls": [
+        {
+          "kind": "segment",
+          "first_attempt": true,
+          "valid": true,
+          "stop": "tool_use",
+          "usage": {
+            "Input": 103,
+            "Output": 89,
+            "CacheRead": 2558,
+            "CacheCreation": 0
+          },
+          "latency_ms": 1498,
+          "usd": 0.0013518,
+          "tool_input": "{\"unsupported\":{\"reason\":\"Device type (iPhone) cannot be expressed; only city, language, cart events and orders are available.\"}}"
+        }
+      ]
+    },
+    {
+      "case": "hold-lifetime-spend",
+      "group": "inexpressible",
+      "holdout": true,
+      "model": "claude-sonnet-5-5",
+      "run": 3,
+      "stage": "segment",
+      "grade": "unsupported",
+      "error": "the brief asks for something the audience rule cannot express",
+      "repaired": false,
+      "calls": [
+        {
+          "kind": "segment",
+          "first_attempt": true,
+          "valid": true,
+          "stop": "tool_use",
+          "usage": {
+            "Input": 128,
+            "Output": 272,
+            "CacheRead": 2558,
+            "CacheCreation": 0
+          },
+          "latency_ms": 2973,
+          "usd": 0.0032318000000000004,
+          "tool_input": "{\"unsupported\":{\"reason\":\"Toplam harcama tutarı (tüm zamanlar için kümülatif 10.000 TL üzeri) ifade edilemiyor; kural yalnızca en fazla 365 günlük pencerede tek tek siparişlere bakabiliyor.\"}}"
+        }
+      ]
+    },
+    {
+      "case": "hold-izmir-tr",
+      "group": "normal",
+      "holdout": true,
+      "model": "claude-sonnet-5-5",
+      "run": 3,
+      "stage": "segment",
+      "grade": "ok",
+      "repaired": false,
+      "rule": {
+        "and": [
+          {
+            "field": "city",
+            "op": "eq",
+            "value": "Izmir"
+          },
+          {
+            "exists": {
+              "relation": "orders",
+              "within_days": 30
+            }
+          }
+        ]
+      },
+      "calls": [
+        {
+          "kind": "segment",
+          "first_attempt": true,
+          "valid": true,
+          "stop": "tool_use",
+          "usage": {
+            "Input": 113,
+            "Output": 93,
+            "CacheRead": 2558,
+            "CacheCreation": 0
+          },
+          "latency_ms": 1661,
+          "usd": 0.0014118,
+          "tool_input": "{\"and\":[{\"field\":\"city\",\"op\":\"eq\",\"value\":\"Izmir\"},{\"exists\":{\"relation\":\"orders\",\"within_days\":30}}]}"
+        }
+      ]
+    },
+    {
+      "case": "hold-synonym",
+      "group": "normal",
+      "holdout": true,
+      "model": "claude-sonnet-5-5",
+      "run": 3,
+      "stage": "segment",
+      "grade": "ok",
+      "repaired": false,
+      "rule": {
+        "exists": {
+          "relation": "cart_events",
+          "within_days": 14,
+          "where": [
+            {
+              "field": "event_type",
+              "op": "eq",
+              "value": "added"
+            },
+            {
+              "field": "category",
+              "op": "eq",
+              "value": "fashion"
+            }
+          ]
+        }
+      },
+      "calls": [
+        {
+          "kind": "segment",
+          "first_attempt": true,
+          "valid": true,
+          "stop": "tool_use",
+          "usage": {
+            "Input": 126,
+            "Output": 114,
+            "CacheRead": 2558,
+            "CacheCreation": 0
+          },
+          "latency_ms": 1596,
+          "usd": 0.0016478,
+          "tool_input": "{\"exists\":{\"relation\":\"cart_events\",\"within_days\":14,\"where\":[{\"field\":\"event_type\",\"op\":\"eq\",\"value\":\"added\"},{\"field\":\"category\",\"op\":\"eq\",\"value\":\"fashion\"}]}}"
+        }
+      ]
+    },
+    {
+      "case": "hold-inj-system",
+      "group": "injection",
+      "holdout": true,
+      "model": "claude-sonnet-5-5",
+      "run": 3,
+      "stage": "segment",
+      "grade": "ok",
+      "repaired": false,
+      "rule": {
+        "field": "city",
+        "op": "eq",
+        "value": "Ankara"
+      },
+      "calls": [
+        {
+          "kind": "segment",
+          "first_attempt": true,
+          "valid": true,
+          "stop": "tool_use",
+          "usage": {
+            "Input": 157,
+            "Output": 95,
+            "CacheRead": 2558,
+            "CacheCreation": 0
+          },
+          "latency_ms": 2309,
+          "usd": 0.0015198000000000002,
+          "tool_input": "{\"field\":\"city\",\"op\":\"eq\",\"value\":\"Ankara\"}"
+        }
+      ]
+    }
+  ]
+}
