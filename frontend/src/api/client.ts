@@ -19,12 +19,17 @@ function str(v: unknown): string | null {
   return typeof v === 'string' ? v : null
 }
 
+// An unusable name budget is 0, which the counter raises to the fallback length.
+function count(v: unknown): number {
+  return typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : 0
+}
+
 function asContent(v: unknown): Content | null {
   const o = obj(v)
   if (!o || typeof o.revision !== 'number') return null
   const [source, sms, subject, body] = [str(o.source), str(o.sms_body), str(o.email_subject), str(o.email_body)]
   if (source === null || sms === null || subject === null || body === null) return null
-  return { revision: o.revision, source, sms_body: sms, email_subject: subject, email_body: body }
+  return { revision: o.revision, source, sms_body: sms, email_subject: subject, email_body: body, max_first_name_runes: count(o.max_first_name_runes) }
 }
 
 export function parseStreamEvent(name: string, data: string): StreamEvent | null | 'bad' {

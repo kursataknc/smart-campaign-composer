@@ -57,18 +57,23 @@ export function briefProblem(s: string): BriefProblem | null {
 
 // The backend fills {{first_name}} with the recipient's name, or with this
 // fallback when it is blank (content/vars.go: "Müşterimiz"), and measures the
-// result. It cannot know the longest name in the audience, so the counter uses
-// the fallback length: a lower bound of what the server counts. Text that is
-// over the limit even then is refused by the server too; text that the counter
-// accepts can still be refused for a longer name (the server says so).
+// result against the longest name in the audience. Text over a limit even with
+// the fallback length is certainly refused.
 export const FIRST_NAME_FALLBACK_RUNES = 10
 
-export function estimateRunes(s: string): number {
-  return runeCount(s.replace(/\{\{\s*first_name\s*\}\}/g, 'x'.repeat(FIRST_NAME_FALLBACK_RUNES)))
+// nameRunes is the length the server counts {{first_name}} as, from a stored
+// revision's max_first_name_runes (content/limits.go: worstValue). Anything
+// unusable counts as the fallback.
+export function nameRunes(stored: number | undefined): number {
+  return typeof stored === 'number' && Number.isInteger(stored) && stored > FIRST_NAME_FALLBACK_RUNES ? stored : FIRST_NAME_FALLBACK_RUNES
 }
 
-export function checkEstimate(text: string, limit: number): LimitCheck {
-  const count = estimateRunes(text)
+export function estimateRunes(s: string, names: number): number {
+  return runeCount(s.replace(/\{\{\s*first_name\s*\}\}/g, 'x'.repeat(names)))
+}
+
+export function checkEstimate(text: string, limit: number, names: number): LimitCheck {
+  const count = estimateRunes(text, names)
   const over = Math.max(0, count - limit)
   return { count, over, ok: over === 0 }
 }

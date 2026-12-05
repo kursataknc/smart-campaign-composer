@@ -193,7 +193,7 @@ describe('counter and the server agree on variables (review I1)', () => {
     w.unmount()
   })
 
-  it('the footnote says the counter is an estimate', async () => {
+  it('the footnote gives the fallback length when no name is stored', async () => {
     const { w } = await reviewing()
     expect(w.text()).toMatch(/counted as 10 characters/i)
     w.unmount()
@@ -399,6 +399,81 @@ describe('approving', () => {
     await flushPromises()
     expect(w.get('[data-test=approve]').attributes('disabled')).toBeDefined()
     expect(w.get('[data-test=approve-reason]').text()).toMatch(/nobody can receive/i)
+    w.unmount()
+  })
+})
+
+describe('the name budget: Save is never stricter than the server', () => {
+  type W = Awaited<ReturnType<typeof reviewing>>['w']
+  const filled = (literal: number) => 'x'.repeat(literal) + '{{first_name}}'
+  const state = (w: W, field: string) => ({
+    count: w.get(`[data-test=${field}-count]`).text(),
+    state: w.get(`[data-test=${field}-count]`).attributes('data-state'),
+    invalid: w.get(`[data-test=${field}]`).attributes('aria-invalid'),
+    save: w.get('[data-test=save]').attributes('disabled') === undefined,
+  })
+
+  it.each([
+    ['sms', 160],
+    ['subject', 80],
+    ['body', 5000],
+  ])('%s: fits at 10 but not with the stored name: warns and leaves Save open', async (field, limit) => {
+    const { w } = await reviewing({ max_first_name_runes: 20 })
+    await w.get(`[data-test=${field}]`).setValue(filled(limit - 15))
+    expect(state(w, field)).toEqual({ count: `${limit + 5} / ${limit} — may not fit the longest name`, state: 'warn', invalid: 'false', save: true })
+    await expectNoA11yViolations(w.element)
+    w.unmount()
+  })
+
+  it.each([
+    ['sms', 160],
+    ['subject', 80],
+    ['body', 5000],
+  ])('%s: over even at 10: invalid and Save closed', async (field, limit) => {
+    const { w } = await reviewing({ max_first_name_runes: 20 })
+    await w.get(`[data-test=${field}]`).setValue(filled(limit - 9))
+    expect(state(w, field)).toEqual({ count: `${limit + 11} / ${limit} — 11 over the limit`, state: 'over', invalid: 'true', save: false })
+    w.unmount()
+  })
+
+  it('the longest name left the audience: the server accepts, and the new revision updates the counter', async () => {
+    const { w, client } = await reviewing({ max_first_name_runes: 20 })
+    const sms = filled(145)
+    client.editContent.mockResolvedValueOnce(makeContent({ revision: 2, source: 'human_edit', sms_body: sms, max_first_name_runes: 6 }))
+    await w.get('[data-test=sms]').setValue(sms)
+    expect(state(w, 'sms')).toMatchObject({ state: 'warn', save: true })
+    await w.get('form').trigger('submit')
+    await flushPromises()
+    expect(client.editContent).toHaveBeenCalled()
+    expect(state(w, 'sms')).toMatchObject({ count: '155 / 160', state: 'ok' })
+    w.unmount()
+  })
+
+  it('a longer name joined: the counter cannot know, the server refuses inline and the text stays', async () => {
+    const { w, client } = await reviewing({ max_first_name_runes: 6 })
+    client.editContent.mockRejectedValueOnce(new ApiError(422, 'content_over_limit'))
+    const sms = filled(145)
+    await w.get('[data-test=sms]').setValue(sms)
+    expect(state(w, 'sms')).toEqual({ count: '155 / 160', state: 'ok', invalid: 'false', save: true })
+    await w.get('form').trigger('submit')
+    await flushPromises()
+    expect(w.get('[data-test=edit-error]').text()).toMatch(/over a length limit/i)
+    expect((w.get('[data-test=sms]').element as HTMLTextAreaElement).value).toBe(sms)
+    w.unmount()
+  })
+
+  it('a missing field counts as 10', async () => {
+    const { w } = await reviewing({ max_first_name_runes: undefined })
+    await w.get('[data-test=sms]').setValue(filled(150))
+    expect(state(w, 'sms')).toEqual({ count: '160 / 160', state: 'ok', invalid: 'false', save: true })
+    w.unmount()
+  })
+
+  it('a warned stored revision can still be approved, and the hint names the number', async () => {
+    const { w } = await reviewing({ sms_body: filled(145), max_first_name_runes: 20 })
+    expect(w.get('[data-test=sms-count]').attributes('data-state')).toBe('warn')
+    expect(w.get('[data-test=approve]').attributes('disabled')).toBeUndefined()
+    expect(w.text()).toMatch(/counted as 20 characters/i)
     w.unmount()
   })
 })
