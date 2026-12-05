@@ -31,6 +31,7 @@ func TestProblem_Mapping(t *testing.T) {
 		{over, 422, "content_over_limit"},
 		{fmt.Errorf("%w: x", content.ErrInvalidContent), 422, "content_invalid"},
 		{llm.ErrRefused, 422, "llm_refused"},
+		{&llm.UnsupportedError{Reason: "x"}, 422, "brief_unsupported"},
 		{fmt.Errorf("%w: secret", llm.ErrInvalidOutput), 502, "llm_invalid_output"},
 		{llm.ErrTruncated, 502, "llm_truncated"},
 		{fmt.Errorf("%w: boom", llm.ErrProvider), 502, "llm_unavailable"},

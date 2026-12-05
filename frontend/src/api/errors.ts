@@ -64,6 +64,7 @@ const messages: Record<string, string> = {
   empty_audience: 'Nobody can receive this campaign, so it cannot be approved.',
   content_invalid: 'The content is not valid (empty, an unknown {{variable}} or forbidden characters).',
   content_over_limit: 'The content is over a length limit (SMS 160, email subject 80 characters, measured with the longest first name in the audience).',
+  brief_unsupported: 'This audience cannot be expressed with the available data.',
   llm_refused: 'The AI declined this request. Rephrase the brief.',
   llm_invalid_output: 'The AI answered in an invalid format, even after one retry. Try again or change the brief.',
   llm_truncated: 'The AI’s answer was cut off. Try again.',
