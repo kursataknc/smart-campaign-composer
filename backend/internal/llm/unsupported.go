@@ -78,13 +78,17 @@ func parseUnsupported(raw string) (reason string, claimed bool, problems []strin
 	// Control, format (bidi, zero width) and line separator characters would
 	// let the text show differently from what it says.
 	if strings.ContainsFunc(*s, func(r rune) bool {
-		return unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp)
+		return unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp,
+			unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
 	}) {
 		return bad("reason must be one line of plain text without control or invisible characters")
 	}
 	reason = strings.TrimSpace(*s)
 	if n := utf8.RuneCountInString(reason); n == 0 || n > MaxReasonRunes {
 		return bad("reason must be 1 to %d characters", MaxReasonRunes)
+	}
+	if !strings.ContainsFunc(reason, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) {
+		return bad("reason must be a sentence")
 	}
 	return reason, true, nil
 }
