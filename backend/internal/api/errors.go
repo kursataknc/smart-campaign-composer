@@ -12,7 +12,9 @@ import (
 
 // messages is the only text a client ever sees for an error: one fixed
 // sentence per code. Error values (which may quote model output, user text or
-// database details) never reach a response.
+// database details) never reach a response. The single exception (ADR-0009) is
+// the "reason" field of brief_unsupported: model text, bounded and stripped of
+// control and invisible characters by internal/llm, never logged.
 var messages = map[string]string{
 	"invalid_request":        "The request body is not valid for this endpoint.",
 	"brief_empty":            "The brief is empty.",
@@ -29,6 +31,7 @@ var messages = map[string]string{
 	"empty_audience":         "Nobody can receive this campaign. Approve again with allow_empty_audience to confirm.",
 	"content_invalid":        "The content is not valid (empty, unknown {{variable}} or forbidden characters).",
 	"content_over_limit":     "The content is over a length limit (SMS 160, email subject 80 characters, measured with the longest first name).",
+	"brief_unsupported":      "This audience cannot be expressed with the available data.",
 	"llm_refused":            "The AI declined this request. Rephrase the brief.",
 	"llm_invalid_output":     "The AI's answer was invalid even after one retry. Try again or change the brief.",
 	"llm_truncated":          "The AI's answer was cut off. Try again.",
@@ -64,6 +67,8 @@ func problem(err error) (int, string) {
 		return http.StatusConflict, "content_changed"
 	case errors.Is(err, campaign.ErrEmptyAudience):
 		return http.StatusConflict, "empty_audience"
+	case errors.Is(err, llm.ErrUnsupported):
+		return http.StatusUnprocessableEntity, "brief_unsupported"
 	case errors.Is(err, llm.ErrRefused):
 		return http.StatusUnprocessableEntity, "llm_refused"
 	case errors.Is(err, llm.ErrInvalidOutput):
@@ -86,7 +91,7 @@ func problem(err error) (int, string) {
 // isLLM says whether an error text may quote model output: such errors are
 // logged by code only.
 func isLLM(err error) bool {
-	for _, e := range []error{llm.ErrRefused, llm.ErrInvalidOutput, llm.ErrTruncated, llm.ErrConfig, llm.ErrProvider} {
+	for _, e := range []error{llm.ErrUnsupported, llm.ErrRefused, llm.ErrInvalidOutput, llm.ErrTruncated, llm.ErrConfig, llm.ErrProvider} {
 		if errors.Is(err, e) {
 			return true
 		}

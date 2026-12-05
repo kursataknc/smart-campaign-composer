@@ -19,6 +19,7 @@ const alertBox = ref<HTMLElement | null>(null)
 
 const creating = computed(() => store.state.phase === 'creating')
 const error = computed(() => (store.state.phase === 'empty' ? store.state.error : undefined))
+const reason = computed(() => (store.state.phase === 'empty' ? store.state.reason : undefined))
 const problem = computed<BriefProblem | null>(() => briefProblem(brief.value))
 const count = computed(() => runeCount(brief.value))
 // A blank field is not an error until the user typed something.
@@ -69,7 +70,10 @@ watch(error, async (e) => {
     />
     <p :id="`${uid}-count`" class="muted" data-test="brief-count">{{ count }} / {{ LIMITS.brief }}</p>
     <p v-if="shown" :id="`${uid}-problem`" class="notice warn" data-test="brief-problem">{{ problemText }}</p>
-    <div v-if="error" ref="alertBox" class="notice error" role="alert" tabindex="-1">{{ messageFor(error) }}</div>
+    <div v-if="error" ref="alertBox" class="notice error" role="alert" tabindex="-1">
+      {{ messageFor(error) }}
+      <p v-if="reason" data-test="reason">The model's explanation: {{ reason }}</p>
+    </div>
     <div class="row">
       <button class="primary" type="submit" :disabled="creating || problem !== null">{{ creating ? 'Creating draft…' : 'Create campaign' }}</button>
       <button v-if="!creating" type="button" data-test="example" @click="useExample">Use the example brief</button>

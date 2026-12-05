@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { ApiError, messageFor } from './errors'
+import { ApiError, messageFor, errorFromResponse } from './errors'
 import { createClient } from './client'
 import type { StreamEvent } from './types'
 
@@ -166,5 +166,16 @@ describe('streamContent typing', () => {
 
   it('rejects a final without a numeric revision as bad_event', async () => {
     expect(await run('event: final\ndata: {"content":{"sms_body":"x"},"repaired":false}\n\n')).toEqual([{ kind: 'error', code: 'bad_event' }])
+  })
+})
+
+describe('the reason of brief_unsupported', () => {
+  const answer = (code: string, reason: unknown) =>
+    new Response(JSON.stringify({ error: { code, message: 'm', reason } }), { status: 422, headers: { 'Content-Type': 'application/json' } })
+
+  it('is read for that code only, and only as a string', async () => {
+    expect((await errorFromResponse(answer('brief_unsupported', 'no age'))).reason).toBe('no age')
+    expect((await errorFromResponse(answer('brief_unsupported', { a: 1 }))).reason).toBeUndefined()
+    expect((await errorFromResponse(answer('llm_refused', 'no age'))).reason).toBeUndefined()
   })
 })

@@ -391,3 +391,36 @@ func TestApprove_RevisionPinning(t *testing.T) {
 		t.Errorf("current revision: %d %s", r.Status, r.Raw)
 	}
 }
+
+// The one place model text reaches a client (ADR-0009, exception to ADR-0006):
+// the explanation of why a brief cannot be expressed. It is never logged.
+func TestBriefUnsupported(t *testing.T) {
+	f := newFixture(t, toolStep(`{"unsupported":{"reason":"CANARY-r41 age <b>is not</b> stored."}}`))
+	f.seedSample(t)
+	r := f.postJSON(t, "/campaigns", briefJSON(sampleBrief))
+	if r.Status != 422 || get(r.JSON, "error", "code") != "brief_unsupported" {
+		t.Fatalf("%d %s", r.Status, r.Raw)
+	}
+	if got := get(r.JSON, "error", "reason"); got != "CANARY-r41 age <b>is not</b> stored." {
+		t.Errorf("reason = %q", got)
+	}
+	if got := get(r.JSON, "error", "message"); got != "This audience cannot be expressed with the available data." {
+		t.Errorf("message = %q", got)
+	}
+	id, _ := get(r.JSON, "error", "campaign_id").(string)
+	if id == "" {
+		t.Fatal("no campaign_id")
+	}
+	if strings.Contains(f.logs.String(), "CANARY") || !strings.Contains(f.logs.String(), "brief_unsupported") {
+		t.Errorf("log must name the code and not the reason: %s", f.logs.String())
+	}
+	if n := f.count(t, `SELECT count(*) FROM campaigns WHERE id=$1::uuid AND segment_rule IS NULL`, id); n != 1 {
+		t.Errorf("the draft must keep no rule, got %d", n)
+	}
+	// No other error carries a reason.
+	g := newFixture(t, llm.Step{Resp: llm.Response{Stop: llm.StopRefusal}})
+	g.seedSample(t)
+	if other := g.postJSON(t, "/campaigns", briefJSON(sampleBrief)); strings.Contains(other.Raw, "reason") {
+		t.Errorf("reason on another error: %s", other.Raw)
+	}
+}

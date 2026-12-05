@@ -31,4 +31,11 @@ check "personal email"                        1 'mail jane@example.com'
 check "other anthropic.com mailbox"           1 'mail jane@anthropic.com'
 check "allowed and real email on same line"   1 'noreply@anthropic.com and jane@example.com'
 
+# Anthropic response ids name a request and the account that made it.
+check "anthropic workspace id"               1 '(Workspace-ID: wrkspc_01AbCdEfGhIjKlMnOpQrStUv)'
+check "anthropic request id"                 1 '(Request-ID: req_011AbCdEfGhIjKlMnOpQrStU)'
+check "request_id in json"                   1 '{"request_id":"req_011AbCdEfGhIjKlMnOpQrStU"}'
+check "wrkspc_ and req_ as prose is allowed" 0 'the scan flags wrkspc_ and req_ ids'
+check "an identifier starting req_ is allowed" 0 'req_id := parse(req_body_without_system)'
+
 exit $fail

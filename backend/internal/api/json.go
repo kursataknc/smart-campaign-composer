@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"strconv"
 	"time"
+
+	"smartcampaign/internal/llm"
 )
 
 // maxBody bounds every request body.
@@ -21,6 +23,7 @@ type apiError struct {
 	Code       string `json:"code"`
 	Message    string `json:"message"`
 	CampaignID string `json:"campaign_id,omitempty"`
+	Reason     string `json:"reason,omitempty"` // brief_unsupported only: the model's words
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -34,7 +37,13 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func writeCode(w http.ResponseWriter, status int, code, campaignID string) {
-	writeJSON(w, status, map[string]apiError{"error": {Code: code, Message: messages[code], CampaignID: campaignID}})
+	writeError(w, status, apiError{Code: code, CampaignID: campaignID})
+}
+
+// writeError fills in the fixed message of the code.
+func writeError(w http.ResponseWriter, status int, e apiError) {
+	e.Message = messages[e.Code]
+	writeJSON(w, status, map[string]apiError{"error": e})
 }
 
 // fail answers an error with its fixed code and logs the class, never model
@@ -46,7 +55,12 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error, campaig
 		return
 	}
 	s.logProblem(r, err, status, code, campaignID)
-	writeCode(w, status, code, campaignID)
+	e := apiError{Code: code, CampaignID: campaignID}
+	var u *llm.UnsupportedError
+	if errors.As(err, &u) {
+		e.Reason = u.Reason
+	}
+	writeError(w, status, e)
 }
 
 // logProblem logs the class of a failure. Text of model-related errors is never
