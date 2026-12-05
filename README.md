@@ -198,7 +198,7 @@ No test needs an API key. After dependencies are downloaded no test needs the in
 
 The database is never mocked, because the guarantees above *are* database behaviour. The model, the provider and the clock are interfaces with fakes.
 
-**CI** ([.github/workflows/ci.yml](.github/workflows/ci.yml)): gofmt, vet, `go test -race` with a Postgres service, frontend type check, tests and build, scrub checks, and a Compose end-to-end job. It passes `actionlint` and its steps were run by hand; **it has not run on a GitHub runner**, because the repository has no remote yet.
+**CI** ([.github/workflows/ci.yml](.github/workflows/ci.yml)): gofmt, vet, `go test -race` with a Postgres service, frontend type check, tests and build, scrub checks, and a Compose end-to-end job. All four jobs passed on GitHub runners at commit `cc7c0e4` (2026-12-06).
 
 ## Configuration
 
@@ -268,10 +268,10 @@ Chosen scope, not accidents. Each ADR has its full list.
 4. An evaluation set run against the real model, to measure the repair rate instead of sampling it, and `strict` tool schemas to remove the wrapper failure.
 5. `max_first_name_runes` in the API so the browser counter is exact.
 6. A campaign list, a view of failed messages with manual retry, and scheduled sending.
-7. Browser end-to-end tests, and the CI run on a real runner.
+7. Browser end-to-end tests.
 
 ## Verified from a clean clone
 
 Verified on 2026-12-03 from a fresh clone at commit `82c19d0` (only documentation changed after it), with no API key and new volumes: `docker compose build --pull --no-cache` (35 s) and `up --wait` (12 s), `/healthz`, `make e2e` (428 of 428 sent), `make test-proxy`, `make test` with empty Go and npm caches (67 s) and `make seed`. The tour's commands, and a run with the default ports occupied and others set in `.env`, were checked in the same way at the earlier commit `31ede55`. The Docker base images were already cached, so a first download is not in these times.
 
-With: macOS (Darwin 27.3.0, OrbStack), Docker 29.8.2, Compose 5.5.0, Go 1.27.4, Node 26.14.0, npm 11.21.3, GNU Make 3.81. Not verified: Windows, Docker Desktop, and the CI workflow on a GitHub runner.
+With: macOS (Darwin 27.3.0, OrbStack), Docker 29.8.2, Compose 5.5.0, Go 1.27.4, Node 26.14.0, npm 11.21.3, GNU Make 3.81. Not verified: Windows and Docker Desktop. The CI workflow passed on GitHub's Ubuntu runners at `cc7c0e4`.
