@@ -43,10 +43,23 @@ describe('live store', () => {
   it('a cancelled event is terminal too: the source is closed and does not reconnect', () => {
     const live = useLiveStore()
     live.connect('abc')
-    src().emit('status', snapshot({ status: 'cancelled' }))
+    const z = { queued: 0, sending: 0, sent: 0, failed: 0, skipped: 5 }
+    src().emit('status', snapshot({ status: 'cancelled', sms: z, email: z }))
     expect(live.phase).toBe('completed')
     expect(src().closed).toBe(true)
     expect(live.snapshot?.status).toBe('cancelled')
+  })
+
+  it('a cancelled frame that still counts queued messages is not final: the next frame arrives', () => {
+    const live = useLiveStore()
+    live.connect('abc')
+    src().emit('status', snapshot({ status: 'cancelled' })) // snapshot() has queued rows
+    expect(src().closed).toBe(false)
+    expect(live.phase).toBe('live')
+    const z = { queued: 0, sending: 0, sent: 0, failed: 0, skipped: 0 }
+    src().emit('status', snapshot({ status: 'cancelled', sms: { ...z, skipped: 40 }, email: { ...z, skipped: 60 } }))
+    expect(live.phase).toBe('completed')
+    expect(src().closed).toBe(true)
   })
 
   it('a completed event after several updates closes the source', () => {

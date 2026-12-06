@@ -214,3 +214,36 @@ func TestEvents_ClosesAfterCancelled(t *testing.T) {
 		t.Fatal("the stream stayed open after the campaign was cancelled")
 	}
 }
+
+// Cancel is two steps (ADR-0012 D6). Between them, or after a crash there, the
+// campaign is cancelled while its rows are still queued. A frame of that state
+// must not end the stream: the client would keep "Queued N, Skipped 0" for good.
+func TestEvents_CancelledWithQueuedRowsStaysOpenUntilTheyAreSkipped(t *testing.T) {
+	f := newFixture(t)
+	id := f.approvedWithMessages(t, 2)
+	if _, err := f.pool.Exec(context.Background(), `UPDATE campaigns SET status = 'cancelled' WHERE id = $1::uuid`, id); err != nil {
+		t.Fatal(err)
+	}
+	es := f.eventsServer(t, 20*time.Millisecond, time.Hour)
+	_, fr := openEvents(t, context.Background(), es.URL+"/campaigns/"+id+"/events")
+	if first := statusOf(t, fr.next(t, 2*time.Second)); first["status"] != "cancelled" || get(first, "sms", "queued") == 0.0 {
+		t.Fatalf("setup: first frame = %v", first)
+	}
+	select {
+	case <-fr.eof:
+		t.Fatal("the stream ended on a cancelled frame that still shows queued messages")
+	case <-time.After(300 * time.Millisecond):
+	}
+	if _, err := f.pool.Exec(context.Background(), `UPDATE messages SET status = 'skipped', last_error = 'campaign cancelled' WHERE campaign_id = $1::uuid`, id); err != nil {
+		t.Fatal(err)
+	}
+	last := statusOf(t, fr.next(t, 2*time.Second))
+	if get(last, "sms", "queued") != 0.0 || get(last, "sms", "skipped") != 2.0 {
+		t.Errorf("corrected frame = %v", last)
+	}
+	select {
+	case <-fr.eof:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the stream stayed open after the rows were skipped")
+	}
+}

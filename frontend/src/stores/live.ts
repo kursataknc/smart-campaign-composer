@@ -79,7 +79,7 @@ export const useLiveStore = defineStore('live', () => {
       const p = parseProgress((e as MessageEvent).data as string)
       if (!p) return
       snapshot.value = p
-      if (p.status === 'completed' || p.status === 'cancelled') { // the server hangs up after either
+      if (p.status === 'completed' || (p.status === 'cancelled' && p.sms.queued + p.sms.sending + p.email.queued + p.email.sending === 0)) { // the server hangs up after either (a cancel whose rows are not skipped yet is not final)
         phase.value = 'completed'
         close()
       } else phase.value = 'live'

@@ -35,8 +35,16 @@ func toProgressDTO(p campaign.Progress) progressDTO {
 
 // terminal: no further snapshot will change, so the stream ends after it. A
 // completed campaign can be reopened by a resend; the client then reconnects.
-func terminal(s campaign.Status) bool {
-	return s == campaign.StatusCompleted || s == campaign.StatusCancelled
+// A cancelled campaign is final only once its queued rows are skipped: cancel is
+// two steps (ADR-0012 D6), and a snapshot between them still counts them queued.
+func terminal(p campaign.Progress) bool {
+	switch p.Status {
+	case campaign.StatusCompleted:
+		return true
+	case campaign.StatusCancelled:
+		return p.SMS.Queued+p.SMS.Sending+p.Email.Queued+p.Email.Sending == 0
+	}
+	return false
 }
 
 // events streams the live delivery status of one campaign (SSE). It reads a
@@ -81,7 +89,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		}
 		return write("event: status\ndata: %s\n\n", b)
 	}
-	if !send(last) || terminal(p.Status) {
+	if !send(last) || terminal(p) {
 		return
 	}
 	poll := time.NewTicker(s.poll)
@@ -111,7 +119,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			last = cur
-			if !send(cur) || terminal(p.Status) {
+			if !send(cur) || terminal(p) {
 				return
 			}
 		}
