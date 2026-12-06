@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { EXEMPTIONS, expectAccessible } from '../support/a11y'
 import { completedCampaign } from '../support/api'
 import { forgeFailures } from '../support/failures'
 import { checkEnv, sql, uuidOrThrow } from '../support/stack'
@@ -32,4 +33,21 @@ test('forged failures show up in the real failed view, ambiguous ones flagged', 
   expect(page.retry_round).toBe(0)
   expect(page.messages.map((m: { outcome: string }) => m.outcome).sort()).toEqual(['timeout_ambiguous', 'transient', 'transient'])
   await expect(forgeFailures(c.id, { transient: 10_000, ambiguous: 0 })).rejects.toThrow(/too few sent/)
+})
+
+test('the accessibility check fails on a violation and honours only a scoped exemption', async ({ page }) => {
+  await page.setContent('<!doctype html><html lang="en"><head><title>t</title></head><body><main><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></main></body></html>')
+  await expect(expectAccessible(page, 'a page with an image without alt text')).rejects.toThrow(/image-alt/)
+  EXEMPTIONS.push({ rule: 'image-alt', selector: 'img', reason: 'test only' })
+  try {
+    await expectAccessible(page, 'the same page, exempted')
+  } finally {
+    EXEMPTIONS.pop()
+  }
+  EXEMPTIONS.push({ rule: 'image-alt', selector: 'a', reason: 'wrong scope' })
+  try {
+    await expect(expectAccessible(page, 'the same page, another scope')).rejects.toThrow(/image-alt/)
+  } finally {
+    EXEMPTIONS.pop()
+  }
 })
