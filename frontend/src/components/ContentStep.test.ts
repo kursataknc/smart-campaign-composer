@@ -477,3 +477,62 @@ describe('the name budget: Save is never stricter than the server', () => {
     w.unmount()
   })
 })
+
+describe('SMS segment estimate', () => {
+  type W = Awaited<ReturnType<typeof reviewing>>['w']
+  const line = (w: W) => w.get('[data-test=sms-segments]')
+  const describedBy = (w: W) => w.get('[data-test=sms]').attributes('aria-describedby')!.split(' ')
+
+  it('shows one estimate for GSM-7 copy and ties it to the SMS field', async () => {
+    const { w } = await reviewing({ sms_body: 'Hello' })
+    expect(line(w).text()).toBe('Estimate: GSM-7, 1 segment.')
+    expect(describedBy(w)).toContain(line(w).attributes('id'))
+    await expectNoA11yViolations(w.element)
+    w.unmount()
+  })
+
+  it('shows both results when the name decides the encoding', async () => {
+    const { w } = await reviewing({ sms_body: 'Hi {{first_name}}!' + 'a'.repeat(60) })
+    expect(line(w).text()).toBe('Estimate: GSM-7, 1 segment. UCS-2, 2 segments if the name has a letter outside GSM-7 (such as ş or ğ).')
+    w.unmount()
+  })
+
+  it('follows typing: one Turkish letter changes the encoding', async () => {
+    const { w } = await reviewing({ sms_body: 'Hello' })
+    await w.get('[data-test=sms]').setValue('Hello ş')
+    expect(line(w).text()).toBe('Estimate: UCS-2, 1 segment.')
+    w.unmount()
+  })
+
+  it('counts the name at the length stored with the revision', async () => {
+    // 'ş' + 55 letters + name: 66 units at 10 (1 part), 81 at 25 (2 parts).
+    const { w } = await reviewing({ sms_body: 'ş' + 'a'.repeat(55) + '{{first_name}}', max_first_name_runes: 25 })
+    expect(line(w).text()).toBe('Estimate: UCS-2, 2 segments.')
+    w.unmount()
+  })
+
+  it('is information only: three segments neither mark the field nor close Approve or Save', async () => {
+    const { w } = await reviewing({ sms_body: 'ş'.repeat(160) })
+    expect(line(w).text()).toBe('Estimate: UCS-2, 3 segments.')
+    expect(w.get('[data-test=sms]').attributes('aria-invalid')).toBe('false')
+    expect(w.get('[data-test=sms-count]').text()).toBe('160 / 160')
+    expect(w.get('[data-test=approve]').attributes('disabled')).toBeUndefined()
+    await w.get('[data-test=sms]').setValue('ğ'.repeat(160))
+    expect(w.get('[data-test=save]').attributes('disabled')).toBeUndefined()
+    w.unmount()
+  })
+
+  it('shows nothing for an empty field and leaves no dangling description', async () => {
+    const { w } = await reviewing({ sms_body: 'Hello' })
+    await w.get('[data-test=sms]').setValue('')
+    expect(w.find('[data-test=sms-segments]').exists()).toBe(false)
+    for (const id of describedBy(w)) expect(w.find(`[id="${id}"]`).exists()).toBe(true)
+    w.unmount()
+  })
+
+  it('says in the footnote that it is an estimate', async () => {
+    const { w } = await reviewing()
+    expect(w.text()).toMatch(/segment figure is an estimate .*operators can count differently, and national language tables are not counted/i)
+    w.unmount()
+  })
+})
