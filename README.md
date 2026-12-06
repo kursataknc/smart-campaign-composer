@@ -235,7 +235,7 @@ No test needs an API key. After dependencies are downloaded no test needs the in
 
 The database is never mocked, because the guarantees above *are* database behaviour. The model, the provider and the clock are interfaces with fakes.
 
-**CI** ([.github/workflows/ci.yml](.github/workflows/ci.yml)): gofmt, vet, `go test -race` with a Postgres service, frontend type check, tests and build, scrub checks, and a Compose end-to-end job. All four jobs passed on GitHub runners at commit `cc7c0e4` (2026-12-06). A fifth job, `browser-e2e`, runs `make e2e-browser` (Chromium cached by the lockfile's Playwright version, no retries) and, on failure only, uploads traces and screenshots after a guard has found no key or credential header in them; it was added after that run and has not run on a GitHub runner yet.
+**CI** ([.github/workflows/ci.yml](.github/workflows/ci.yml)): gofmt, vet, `go test -race` with a Postgres service, frontend type check, tests and build, scrub checks, and a Compose end-to-end job, plus `browser-e2e`, which runs `make e2e-browser` (Chromium cached by the lockfile's Playwright version, no retries) and, on failure only, uploads traces and screenshots after a guard has found no key or credential header in them. All five jobs passed on GitHub runners on `main` at commit `bf23fa9` (2026-12-06).
 
 ## Configuration
 
@@ -306,12 +306,15 @@ Chosen scope, not accidents. Each ADR has its full list.
 1. Authentication and a limit on model-calling requests, before anything is exposed.
 2. A shared rate budget (Postgres or Redis) so more than one dispatcher can run.
 3. A larger evaluation set written by someone other than the prompt's author, with content quality graded.
+4. Per-recipient language and A/B variants of the copy (the case lists them as a bonus).
+5. A screen that lists the recipients of a campaign and their delivery status, and a way to delete old campaigns. Both were left out on purpose: without authentication they would expose or destroy data for anyone who reaches the port.
+6. A per-person frequency cap across campaigns. The repeat notice only informs ([ADR-0013](docs/adr/0013-repeat-notice.md)).
 
 ## Verified from a clean clone
 
-Verified on 2026-12-06 from a fresh clone of `main` at commit `81c71cd` (Phase 14b merged), with no API key, new volumes, a separate Compose project on other ports and empty Go and npm caches: `docker compose build` (38 s) and `up --wait` (12 s), `/healthz`, `make e2e` (428 of 428 sent, 41 s), `make test-proxy` (20 s), `make test` (101 s; 432 frontend tests), `make seed` and `make e2e-browser` (27 Chromium tests, 69 s). The tour's commands, and a run with the default ports occupied and others set in `.env`, were checked in the same way on 2026-12-03 at the earlier commits `82c19d0` and `31ede55`. The Docker base images were already cached, so a first download is not in these times.
+Verified on 2026-12-06 from a fresh clone of `main` at commit `81c71cd` (Phase 14b merged; Phase 14c and the final documentation came after it), with no API key, new volumes, a separate Compose project on other ports and empty Go and npm caches: `docker compose build` (38 s) and `up --wait` (12 s), `/healthz`, `make e2e` (428 of 428 sent, 41 s), `make test-proxy` (20 s), `make test` (101 s; 432 frontend tests), `make seed` and `make e2e-browser` (27 Chromium tests, 69 s). Phase 14c was checked with `make test`, `make test-proxy` and `make e2e-browser` on its branch and with CI on `main`, not with another clean-clone run. The tour's commands, and a run with the default ports occupied and others set in `.env`, were checked in the same way on 2026-12-03 at the earlier commits `82c19d0` and `31ede55`. The Docker base images were already cached, so a first download is not in these times.
 
-With: macOS (Darwin 27.3.0, OrbStack), Docker 29.8.2, Compose 5.5.0, Go 1.27.4, Node 26.14.0, npm 11.21.3, GNU Make 3.81. Not verified: Windows and Docker Desktop. The CI workflow passed on GitHub's Ubuntu runners at `81c71cd`.
+With: macOS (Darwin 27.3.0, OrbStack), Docker 29.8.2, Compose 5.5.0, Go 1.27.4, Node 26.14.0, npm 11.21.3, GNU Make 3.81. Not verified: Windows and Docker Desktop. The CI workflow passed on GitHub's Ubuntu runners (see above).
 
 ## License
 
