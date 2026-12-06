@@ -219,6 +219,15 @@ func (d *Dispatcher) Run(ctx context.Context) error {
 			for _, id := range done {
 				d.log.Info("campaign completed", "campaign", id)
 			}
+			// Finishes a cancel whose process died between committing the status
+			// and skipping the rows (ADR-0012). Idempotent.
+			skipped, err := d.q.SkipCancelled(ctx)
+			if err != nil && ctx.Err() == nil {
+				d.log.Error("skipping cancelled messages failed", "err", err)
+			}
+			if skipped > 0 {
+				d.log.Info("skipped queued messages of cancelled campaigns", "messages", skipped)
+			}
 		})
 	}()
 	wg.Wait()
