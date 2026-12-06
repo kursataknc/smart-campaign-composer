@@ -49,6 +49,7 @@ func New(svc *campaign.Service, ping func(context.Context) error, log *slog.Logg
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.healthz)
+	mux.HandleFunc("GET /campaigns", s.listCampaigns)
 	mux.HandleFunc("POST /campaigns", s.createCampaign)
 	mux.HandleFunc("GET /campaigns/{id}", s.getCampaign)
 	mux.HandleFunc("PUT /campaigns/{id}/content", s.editContent)

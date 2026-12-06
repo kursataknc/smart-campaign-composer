@@ -49,6 +49,8 @@ func problem(err error) (int, string) {
 		return 0, ""
 	case errors.Is(err, campaign.ErrNotFound):
 		return http.StatusNotFound, "not_found"
+	case errors.Is(err, campaign.ErrBadPage):
+		return http.StatusBadRequest, "invalid_request"
 	case errors.Is(err, campaign.ErrBriefInvalid):
 		return http.StatusBadRequest, "brief_invalid"
 	case errors.Is(err, llm.ErrBriefEmpty):
