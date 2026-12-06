@@ -153,7 +153,7 @@ func (s *Server) retryFailed(w http.ResponseWriter, r *http.Request) {
 		writeCode(w, status, code, "")
 		return
 	}
-	n, c, err := s.svc.RetryFailed(r.Context(), r.PathValue("id"))
+	n, c, err := s.svc.RetryFailed(r.Context(), r.PathValue("id"), campaign.RetryOptions{}) // round and confirmation: Task 3
 	if err != nil {
 		s.fail(w, r, err, "")
 		return

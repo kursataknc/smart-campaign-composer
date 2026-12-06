@@ -33,8 +33,11 @@ type FailedMessage struct {
 // FailedPage is one page; Total and Ambiguous cover all failed messages.
 type FailedPage struct {
 	Total, Ambiguous int
-	Messages         []FailedMessage
-	Next             int64 // 0 on the last page
+	// RetryRound is the campaign's resend round as read now; a resend must name
+	// it. MaxRetryRounds is the cap (ADR-0011 update).
+	RetryRound, MaxRetryRounds int
+	Messages                   []FailedMessage
+	Next                       int64 // 0 on the last page
 }
 
 // historySQL summarises the attempts of message m in one lateral probe per
@@ -46,7 +49,7 @@ const historySQL = `LEFT JOIN LATERAL (
 	       coalesce(bool_or(a.outcome IN (` + queue.AmbiguousOutcomesSQL + `)), false) AS ambiguous
 	FROM message_attempts a WHERE a.message_id = m.id) h ON true`
 
-const failedTotalsSQL = `SELECT count(m.id), count(m.id) FILTER (WHERE h.ambiguous)
+const failedTotalsSQL = `SELECT count(m.id), count(m.id) FILTER (WHERE h.ambiguous), c.retry_rounds
 	FROM campaigns c LEFT JOIN messages m ON m.campaign_id = c.id AND m.status = 'failed'
 	` + historySQL + `
 	WHERE c.id = $1::uuid GROUP BY c.id`
@@ -66,13 +69,14 @@ func (s *Service) Failed(ctx context.Context, id string, o FailedOptions) (Faile
 		return FailedPage{}, ErrNotFound
 	}
 	var p FailedPage
-	err := s.d.Pool.QueryRow(ctx, failedTotalsSQL, id).Scan(&p.Total, &p.Ambiguous)
+	err := s.d.Pool.QueryRow(ctx, failedTotalsSQL, id).Scan(&p.Total, &p.Ambiguous, &p.RetryRound)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return FailedPage{}, ErrNotFound
 	}
 	if err != nil {
 		return FailedPage{}, fmt.Errorf("campaign: count failed: %w", err)
 	}
+	p.MaxRetryRounds = MaxRetryRounds
 	rows, err := s.d.Pool.Query(ctx, failedPageSQL, id, o.After, o.Limit+1)
 	if err != nil {
 		return FailedPage{}, fmt.Errorf("campaign: failed messages: %w", err)
