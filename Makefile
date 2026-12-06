@@ -1,5 +1,5 @@
 # Compatible with GNU Make 3.81 (macOS default): no .ONESHELL, no $(file ...).
-.PHONY: help up down logs eval-live test test-scripts test-backend test-frontend frontend-install test-proxy e2e seed scrub-sessions
+.PHONY: help up down logs eval-live test test-scripts test-backend test-frontend frontend-install test-proxy e2e e2e-browser seed scrub-sessions
 
 # Host ports and dev database credentials: environment, then .env, then default
 # (the same values docker compose uses).
@@ -21,6 +21,7 @@ help:
 	@echo "make test-frontend   vitest (installs npm dependencies when needed)"
 	@echo "make test-proxy      check the nginx image: SSE, limits, headers, recreated backend"
 	@echo "make e2e             full flow through the running stack (make up first)"
+	@echo "make e2e-browser      Playwright flows in Chromium against its own stack (project composer-e2e, never the dev stack)"
 	@echo "make seed            wipe and reseed the dev database (SEED_FORCE=1)"
 	@echo "make scrub-sessions  check ai-sessions/ for secrets and personal data"
 
@@ -80,6 +81,12 @@ test-proxy:
 # Needs the stack up (make up, or docker compose up -d --build).
 e2e:
 	@sh scripts/e2e-smoke.sh
+
+# Browser tests (Playwright, e2e/). Own compose project and ports, so the dev stack
+# and its data are never touched; see scripts/e2e-browser.sh for E2E_REPEAT, E2E_KEEP, E2E_GREP.
+e2e-browser:
+	@sh scripts/test-e2e-browser.sh
+	@sh scripts/e2e-browser.sh
 
 DEV_DATABASE_URL ?= postgres://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@127.0.0.1:$(POSTGRES_PORT)/$(POSTGRES_DB)?sslmode=disable
 
