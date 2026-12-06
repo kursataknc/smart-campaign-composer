@@ -201,8 +201,12 @@ func TestEvents_ClosesAfterCancelled(t *testing.T) {
 	if r := f.postJSON(t, "/campaigns/"+id+"/cancel", `{}`); r.Status != 200 {
 		t.Fatalf("cancel: %d %s", r.Status, r.Raw)
 	}
+	// Cancel is two steps (ADR-0012 D6): a poll between them reads "cancelled"
+	// with the rows still queued. That frame keeps the stream open on purpose
+	// (the test below), so the end of the stream is the cancelled frame with
+	// nothing left queued.
 	last := statusOf(t, fr.next(t, 2*time.Second))
-	for last["status"] != "cancelled" {
+	for last["status"] != "cancelled" || get(last, "sms", "queued") != 0.0 {
 		last = statusOf(t, fr.next(t, 2*time.Second))
 	}
 	if get(last, "sms", "skipped") != 2.0 || get(last, "sms", "queued") != 0.0 || len(last["warnings"].([]any)) != 0 {
