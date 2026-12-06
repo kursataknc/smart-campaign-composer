@@ -189,4 +189,92 @@ done
 [ "$GATE_SEEN" = "1" ] || echo "SKIPPED: confirmation gate: no failed message was possibly delivered on this stack, so the 409 retry_confirmation_required path did not run here (Go tests: TestRetryFailed_AmbiguousWithoutConfirmationIsRefusedAndQueuesNothing, TestRetryFailedEndpoint_AmbiguousNeedsConfirmation)"
 [ "$LIMIT_SEEN" = "1" ] || echo "SKIPPED: round limit: the failures ran out before round $MAXR, so retry_limit_reached did not run here (Go tests: TestRetryFailed_RoundLimit, TestRetryFailedEndpoint_StaleRoundAndLimit)"
 
+# ---- Scheduled sending (ADR-0012) ------------------------------------------
+# Real clock, short delay: the campaign must wait for its time, then go out; a
+# second one is cancelled before it starts. Waits are on conditions with a
+# deadline, never a fixed sleep.
+iso_utc() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || true; }
+campaign_status() { curl -s "$API/campaigns/$1" | grep -o '"status":"[a-z]*"' | head -1 | cut -d'"' -f4; }
+first_frame() { curl -sN --max-time 3 "$API/campaigns/$1/events" 2>/dev/null | grep -m1 '^data:' || true; }
+prepare() { # -> campaign id in $SID, its content revision in $SREV
+  code=$(curl -s -o "$WORK/sc.json" -w '%{http_code}' -X POST -H 'Content-Type: application/json' --data "{\"brief\":\"$BRIEF\"}" "$API/campaigns")
+  [ "$code" = "201" ] || fail "scheduling: create expected 201, got $code"
+  SID=$(sed -n 's/.*"id":"\([^"]*\)".*/\1/p' "$WORK/sc.json" | head -1)
+  curl -sN -X POST --max-time 90 "$API/campaigns/$SID/content/stream" > "$WORK/sstream.txt"
+  code=$(curl -s -o "$WORK/se.json" -w '%{http_code}' -X PUT -H 'Content-Type: application/json' \
+    --data '{"sms_body":"Selam {{first_name}}, sepetin seni bekliyor!","email_subject":"Sepetin seni bekliyor","email_body":"Merhaba {{first_name}}, tamamla."}' "$API/campaigns/$SID/content")
+  [ "$code" = "200" ] || fail "scheduling: edit expected 200, got $code"
+  SREV=$(num revision < "$WORK/se.json")
+}
+approve_at() { # campaign revision send_at-json -> status in $code, body in sa.json
+  code=$(curl -s -o "$WORK/sa.json" -w '%{http_code}' -X POST -H 'Content-Type: application/json' --data "{\"revision\":$2,\"send_at\":$3}" "$API/campaigns/$1/approve")
+}
+post_cancel() { code=$(curl -s -o "$WORK/sx.json" -w '%{http_code}' -X POST -H 'Content-Type: application/json' --data '{}' "$API/campaigns/$1/cancel"); }
+
+NOW=$(date +%s)
+if [ -z "$(iso_utc "$NOW")" ]; then
+  echo "SKIPPED: scheduled sending: this machine's date(1) can neither format an epoch with -d nor with -r, so no send_at could be computed (Go tests: TestScheduled_*, TestApprove_WithSendAt_*)"
+else
+  step="scheduling: a malformed or out-of-window send_at is refused and leaves the draft"
+  prepare
+  approve_at "$SID" "$SREV" '"tomorrow"';                         [ "$code" = "400" ] && grep -q '"code":"send_at_invalid"' "$WORK/sa.json" || fail "expected 400 send_at_invalid, got $code"
+  approve_at "$SID" "$SREV" '"2026-12-14T09:00:00"';              [ "$code" = "400" ] && grep -q '"code":"send_at_invalid"' "$WORK/sa.json" || fail "no offset: expected 400 send_at_invalid, got $code"
+  approve_at "$SID" "$SREV" "\"$(iso_utc $((NOW - 3600)))\"";     [ "$code" = "422" ] && grep -q '"code":"send_at_in_past"' "$WORK/sa.json" || fail "expected 422 send_at_in_past, got $code"
+  approve_at "$SID" "$SREV" "\"$(iso_utc $((NOW + 31 * 86400)))\""; [ "$code" = "422" ] && grep -q '"code":"send_at_too_far"' "$WORK/sa.json" || fail "expected 422 send_at_too_far, got $code"
+  [ "$(campaign_status "$SID")" = "draft" ] || fail "a refused approval changed the campaign"
+  ok
+
+  step="scheduling: cancel a campaign before its time"
+  CANCEL_AT=$(iso_utc $((NOW + 3600)))
+  approve_at "$SID" "$SREV" "\"$CANCEL_AT\""
+  [ "$code" = "200" ] && grep -q "\"send_at\":\"$CANCEL_AT\"" "$WORK/sa.json" || fail "expected 200 with send_at $CANCEL_AT, got $code: $(head -c 300 "$WORK/sa.json")"
+  [ "$(campaign_status "$SID")" = "approved" ] || fail "a scheduled campaign should be approved"
+  FRAME=$(first_frame "$SID")
+  echo "$FRAME" | grep -q '"sent":0' && ! echo "$FRAME" | grep -q '"queued":0,"sending":0,"sent":0,"failed":0,"skipped":0}' || fail "scheduled campaign has no queued messages: $FRAME"
+  post_cancel "$SID"
+  [ "$code" = "200" ] && grep -q '"status":"cancelled"' "$WORK/sx.json" && grep -q '"cancelled_at":"' "$WORK/sx.json" || fail "expected 200 cancelled, got $code: $(head -c 300 "$WORK/sx.json")"
+  post_cancel "$SID"
+  [ "$code" = "200" ] || fail "a second cancel should be 200, got $code"
+  FRAME=$(first_frame "$SID")
+  echo "$FRAME" | grep -q '"status":"cancelled"' && echo "$FRAME" | grep -q '"sent":0' || fail "cancelled campaign frame: $FRAME"
+  echo "$FRAME" | grep -q 'all_recipients_skipped' && fail "a cancel was reported as all recipients skipped"
+  code=$(curl -s -o "$WORK/rr.json" -w '%{http_code}' -X POST -H 'Content-Type: application/json' --data '{"round":0,"confirm_ambiguous":true}' "$API/campaigns/$SID/retry-failed")
+  [ "$code" = "409" ] && grep -q '"code":"invalid_state"' "$WORK/rr.json" || fail "a cancelled campaign must refuse a resend (409 invalid_state), got $code: $(head -c 200 "$WORK/rr.json")"
+  ok
+
+  step="scheduling: a campaign waits for its time, then is sent"
+  prepare
+  SEND_EPOCH=$((NOW + 25))
+  SEND_AT=$(iso_utc "$SEND_EPOCH")
+  approve_at "$SID" "$SREV" "\"$SEND_AT\""
+  [ "$code" = "200" ] && grep -q "\"send_at\":\"$SEND_AT\"" "$WORK/sa.json" || fail "expected 200 with send_at $SEND_AT, got $code: $(head -c 300 "$WORK/sa.json")"
+  if [ "$(date +%s)" -ge "$((SEND_EPOCH - 3))" ]; then
+    echo "SKIPPED: waiting for the send time: the approval took too long ($(date +%s) vs $SEND_EPOCH), so 'nothing is sent early' could not be observed here (Go tests: TestScheduled_NothingIsSentBeforeItsTime)"
+    DEADLINE=$((SEND_EPOCH + 90))
+  else
+    FRAME=$(first_frame "$SID")
+    echo "$FRAME" | grep -q '"status":"approved"' && echo "$FRAME" | grep -q '"sent":0' || fail "before the send time: $FRAME"
+    DEADLINE=$((SEND_EPOCH + 90))
+  fi
+  EARLY=0
+  while :; do
+    st=$(campaign_status "$SID")
+    [ "$st" = "completed" ] && break
+    if [ "$(date +%s)" -lt "$((SEND_EPOCH - 1))" ] && [ "$st" != "approved" ]; then EARLY=1; break; fi
+    [ "$(date +%s)" -lt "$DEADLINE" ] || fail "the campaign did not complete by the deadline (status $st)"
+    sleep 1
+  done
+  [ "$EARLY" = "0" ] || fail "the campaign started before its send time (status $st)"
+  FRAME=$(first_frame "$SID")
+  T=$(echo "$FRAME" | num total)
+  DONE=$(echo "$FRAME" | grep -o '"\(sent\|failed\|skipped\)":[0-9]*' | cut -d: -f2 | awk '{s+=$1} END {print s+0}')
+  [ "$DONE" = "$T" ] && [ "${T:-0}" -gt 0 ] || fail "sent+failed+skipped ($DONE) != total ($T): $FRAME"
+  ok
+
+  step="scheduling: a completed campaign can no longer be cancelled"
+  post_cancel "$SID"
+  [ "$code" = "409" ] && grep -q '"code":"cancel_too_late"' "$WORK/sx.json" || fail "expected 409 cancel_too_late, got $code: $(head -c 200 "$WORK/sx.json")"
+  ok
+fi
+
 echo "OK: end-to-end smoke test passed (campaign $ID)"
