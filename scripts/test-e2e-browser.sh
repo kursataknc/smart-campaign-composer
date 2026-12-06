@@ -35,6 +35,15 @@ mkdir "$tmp/zipped" "$tmp/zsrc" && echo "token $key" > "$tmp/zsrc/trace.network"
 guard "$tmp/zipped" && bad "a key inside a trace zip passed" || ok "a key inside a trace zip is refused"
 mkdir "$tmp/hdr" && echo '{"headers":{"Authorization": "Bearer abc"}}' > "$tmp/hdr/a.json"
 guard "$tmp/hdr" && bad "an authorization header passed" || ok "an authorization header is refused"
+# Playwright traces store headers as {"name": ..., "value": ...} pairs, not as "Name: value".
+mkdir "$tmp/har" && echo '{"headers":[{"name":"authorization","value":"Bearer abc"}]}' > "$tmp/har/a.network"
+guard "$tmp/har" && bad "a HAR-shaped authorization header passed" || ok "a HAR-shaped authorization header is refused"
+mkdir "$tmp/har2" && echo '{"headers":[{"name":"X-Api-Key","value":"abc"}]}' > "$tmp/har2/a.network"
+guard "$tmp/har2" && bad "a HAR-shaped x-api-key header passed" || ok "a HAR-shaped x-api-key header is refused"
+# The HTML report keeps its data as a base64 zip inside index.html.
+mkdir "$tmp/rep" "$tmp/repsrc" && echo "token $key" > "$tmp/repsrc/report.json" && (cd "$tmp/repsrc" && zip -q ../r.zip report.json)
+printf '<html><script id="playwrightReportBase64" type="application/zip">data:application/zip;base64,%s</script></html>\n' "$(base64 < "$tmp/r.zip" | tr -d '\n')" > "$tmp/rep/index.html"
+guard "$tmp/rep" && bad "a key inside the HTML report's embedded zip passed" || ok "a key inside the HTML report's embedded zip is refused"
 mkdir "$tmp/hdr2" && echo 'x-api-key: abc' > "$tmp/hdr2/a.txt"
 guard "$tmp/hdr2" && bad "an x-api-key header passed" || ok "an x-api-key header is refused"
 guard "$tmp/missing" && ok "a missing directory is not an error" || bad "a missing directory failed the guard"

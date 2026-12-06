@@ -14,6 +14,13 @@ for d in "$@"; do
   cp -R "$d" "$tmp/$n"
 done
 [ "$n" -gt 0 ] || { echo "e2e-artifacts-guard: nothing to scan"; exit 0; }
+# The HTML report embeds its data (errors, output) as a base64 zip inside index.html.
+find "$tmp" -type f -name 'index.html' | while read -r h; do
+  sed -n 's/.*id="playwrightReportBase64"[^>]*>data:application\/zip;base64,\([A-Za-z0-9+\/=]*\).*/\1/p' "$h" | head -1 > "$h.b64"
+  if [ -s "$h.b64" ]; then
+    { base64 -d < "$h.b64" 2>/dev/null || base64 -D < "$h.b64" 2>/dev/null; } > "$h.zip"
+  fi
+done
 find "$tmp" -type f -name '*.zip' | while read -r z; do
   mkdir "$z.d" && unzip -q -o "$z" -d "$z.d" >/dev/null 2>&1
 done
@@ -23,7 +30,7 @@ find "$tmp" -type f \( -name '*.png' -o -name '*.webm' -o -name '*.jpeg' \) -del
 # data), and the scrub script's patterns for them would flag every stack trace.
 # Only file names are printed, never the matching text.
 KEYS='sk-ant-[A-Za-z0-9_-]{20,}|ANTHROPIC_API_KEY=[^ "]+|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]+|-----BEGIN [A-Z ]*PRIVATE KEY-----'
-HEADERS='authorization["'"'"']?[:=] *["'"'"']?(bearer|basic)|x-api-key'
+HEADERS='authorization["'"'"']?[:=] *["'"'"']?(bearer|basic)|"name" *: *"(proxy-)?authorization"|x-api-key'
 status=0
 hits=$(grep -rIEl "$KEYS" "$tmp" 2>/dev/null; grep -rIiEl "$HEADERS" "$tmp" 2>/dev/null)
 if [ -n "$hits" ]; then
