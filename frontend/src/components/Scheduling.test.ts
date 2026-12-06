@@ -118,6 +118,21 @@ describe('a scheduled campaign', () => {
     w.unmount()
   })
 
+  it('the store itself ignores a second cancel while one is in flight (not only the disabled button)', async () => {
+    const cancelled = makeCampaign({ ...scheduled(), status: 'cancelled' })
+    let release: (c: typeof cancelled) => void = () => {}
+    const cancel = vi.fn(() => new Promise<typeof cancelled>((r) => (release = r)))
+    const { w } = await setup(scheduled(), { cancel })
+    const store = useCampaignStore()
+    const first = store.cancel()
+    const second = await store.cancel()
+    expect(second).toBe(false)
+    expect(cancel).toHaveBeenCalledTimes(1)
+    release(cancelled)
+    expect(await first).toBe(true)
+    w.unmount()
+  })
+
   it('409 cancel_too_late says so, re-reads the campaign and removes the button', async () => {
     const sending = makeCampaign({ ...scheduled(), status: 'sending' })
     const getCampaign = vi.fn().mockResolvedValueOnce(scheduled()).mockResolvedValue(sending)
