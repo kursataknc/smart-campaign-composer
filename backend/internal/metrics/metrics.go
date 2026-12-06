@@ -93,7 +93,7 @@ func render(ctx context.Context, b *strings.Builder, pool *pgxpool.Pool, now tim
 		return err
 	}
 	var allSkipped int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM campaigns c WHERE c.status <> 'draft' AND (
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM campaigns c WHERE c.status NOT IN ('draft', 'cancelled') AND (
 			(EXISTS (SELECT 1 FROM messages m WHERE m.campaign_id = c.id)
 			 AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.campaign_id = c.id AND m.status <> 'skipped')
 			 AND NOT EXISTS (SELECT 1 FROM message_attempts a JOIN messages m ON m.id = a.message_id

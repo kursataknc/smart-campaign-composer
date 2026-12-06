@@ -49,6 +49,7 @@ type listItemDTO struct {
 	Model      string     `json:"model"`
 	CreatedAt  time.Time  `json:"created_at"`
 	ApprovedAt *time.Time `json:"approved_at"`
+	SendAt     *time.Time `json:"send_at"`
 	Messages   totalsDTO  `json:"messages"`
 }
 
@@ -68,7 +69,7 @@ func (s *Server) listCampaigns(w http.ResponseWriter, r *http.Request) {
 		NextBefore *string       `json:"next_before"`
 	}{Campaigns: make([]listItemDTO, 0, len(items))}
 	for _, i := range items {
-		out.Campaigns = append(out.Campaigns, listItemDTO{i.ID, i.Brief, string(i.Status), i.Model, i.CreatedAt, i.ApprovedAt,
+		out.Campaigns = append(out.Campaigns, listItemDTO{i.ID, i.Brief, string(i.Status), i.Model, i.CreatedAt.UTC(), utc(i.ApprovedAt), utc(i.SendAt),
 			totalsDTO(i.Messages)})
 	}
 	if next != "" {

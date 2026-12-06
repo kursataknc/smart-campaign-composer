@@ -73,6 +73,7 @@ export const useCampaignStore = defineStore('campaign', () => {
 
   async function restore(id: string): Promise<void> {
     resendError.value = null
+    cancelError.value = null
     dispatch({ type: 'restore-start' })
     const my = ++epoch
     try {
@@ -156,13 +157,13 @@ export const useCampaignStore = defineStore('campaign', () => {
   // approve is guarded here, in one place: it only proceeds from a state the
   // machine allows, and marks `approving` before the first await, so a second
   // call (a double click) finds the state closed and sends nothing.
-  async function approve(): Promise<void> {
+  async function approve(o: { sendAt?: string | null } = {}): Promise<void> {
     const s = state.value
     if (s.phase !== 'review' || !canApprove(s).ok) return
     dispatch({ type: 'approve-start' })
     const my = epoch
     try {
-      const c = await api().approve(s.campaign.id, s.content.revision)
+      const c = o.sendAt ? await api().approve(s.campaign.id, s.content.revision, o.sendAt) : await api().approve(s.campaign.id, s.content.revision)
       if (my !== epoch) return
       dispatch({ type: 'approved', campaign: c })
     } catch (e) {
@@ -210,11 +211,45 @@ export const useCampaignStore = defineStore('campaign', () => {
     }
   }
 
+  // The campaign a cancel is in flight for, like resendingId.
+  const cancellingId = ref<string | null>(null)
+  const cancelling = computed(() => cancellingId.value !== null && cancellingId.value === campaign.value?.id)
+  const cancelError = ref<string | null>(null)
+
+  // cancel stops a scheduled campaign. It reports whether the campaign changed
+  // (cancelled, or found to be past cancelling), so the caller can move focus.
+  async function cancel(): Promise<boolean> {
+    const s = state.value
+    if (s.phase !== 'approved' || cancelling.value) return false
+    const id = s.campaign.id
+    cancellingId.value = id // before the first await: a second click sends nothing
+    cancelError.value = null
+    const my = epoch
+    try {
+      let c: Campaign
+      try {
+        c = await api().cancel(id)
+      } catch (e) {
+        if (!(e instanceof ApiError) || e.code !== 'cancel_too_late') throw e
+        cancelError.value = e.code
+        c = await api().getCampaign(id) // sending started: show what it is now
+      }
+      if (my !== epoch) return false
+      dispatch({ type: 'refreshed', campaign: c })
+      return true
+    } catch (e) {
+      if (my === epoch) cancelError.value = codeOf(e)
+      return false
+    } finally {
+      if (cancellingId.value === id) cancellingId.value = null
+    }
+  }
+
   function reset(): void {
     epoch++
     abortGenerate()
     dispatch({ type: 'reset' })
   }
 
-  return { state, campaign, freshId, create, cancelCreate, restore, reload, generate, abortGenerate, save, approve, resending, resendError, resendFailed, reset }
+  return { state, campaign, freshId, create, cancelCreate, restore, reload, generate, abortGenerate, save, approve, resending, resendError, resendFailed, cancel, cancelling, cancelError, reset }
 })

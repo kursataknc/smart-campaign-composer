@@ -179,3 +179,39 @@ func TestMetrics_AllSkippedIgnoresCampaignsWithAmbiguousHistory(t *testing.T) {
 		t.Errorf("want composer_campaigns_all_skipped 1 in:\n%s", out)
 	}
 }
+
+// A scheduled campaign's rows are queued but not due: they are in the message
+// gauge and not in the depth, until the send time arrives.
+func TestMetrics_ScheduledRowsAreNotQueueDepth(t *testing.T) {
+	pool := testdb.New(t)
+	exec(t, pool, `INSERT INTO campaigns (id, brief, status, send_at) VALUES ('10000000-0000-0000-0000-000000000001', 's', 'approved', $1)`, now.Add(time.Hour))
+	exec(t, pool, `INSERT INTO users (id, first_name, last_name, email, phone, city, created_at)
+		SELECT i, 'U', 'T', 'u' || i || '@example.test', '+9055' || lpad(i::text, 8, '0'), 'Istanbul', $1 FROM generate_series(1, 3) i`, now)
+	exec(t, pool, `INSERT INTO messages (campaign_id, user_id, channel, rendered_body, idempotency_key, next_attempt_at)
+		SELECT '10000000-0000-0000-0000-000000000001', i, 'sms', 'b', 'k' || i, $1 FROM generate_series(1, 3) i`, now.Add(time.Hour))
+	before := scrape(t, New(pool, clock.NewFake(now), nil))
+	for _, want := range []string{`composer_messages{channel="sms",status="queued"} 3`, `composer_queue_depth{channel="sms"} 0`, `composer_campaigns{status="approved"} 1`} {
+		if !strings.Contains(before, want+"\n") {
+			t.Errorf("before the send time: missing %q in:\n%s", want, before)
+		}
+	}
+	after := scrape(t, New(pool, clock.NewFake(now.Add(time.Hour)), nil))
+	if !strings.Contains(after, `composer_queue_depth{channel="sms"} 3`+"\n") {
+		t.Errorf("at the send time the depth should be 3:\n%s", after)
+	}
+}
+
+// A cancel skips every row; that is not "every recipient was skipped".
+func TestMetrics_CancelledCampaignIsNotAllSkipped(t *testing.T) {
+	pool := testdb.New(t)
+	exec(t, pool, `INSERT INTO campaigns (id, brief, status, send_at, cancelled_at) VALUES ('10000000-0000-0000-0000-000000000002', 'c', 'cancelled', $1, $2)`, now.Add(time.Hour), now)
+	exec(t, pool, `INSERT INTO users (id, first_name, last_name, email, phone, city, created_at) VALUES (1, 'U', 'T', 'u@example.test', '+905500000001', 'Istanbul', $1)`, now)
+	exec(t, pool, `INSERT INTO messages (campaign_id, user_id, channel, rendered_body, idempotency_key, status, last_error)
+		VALUES ('10000000-0000-0000-0000-000000000002', 1, 'sms', 'b', 'k1', 'skipped', 'campaign cancelled')`)
+	out := scrape(t, New(pool, clock.NewFake(now), nil))
+	for _, want := range []string{`composer_campaigns_all_skipped 0`, `composer_campaigns{status="cancelled"} 1`, `composer_messages{channel="sms",status="skipped"} 1`} {
+		if !strings.Contains(out, want+"\n") {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+}

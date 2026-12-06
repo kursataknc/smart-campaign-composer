@@ -91,7 +91,10 @@ export function createClient(cfg: ClientConfig = {}) {
     createCampaign: (brief: string, signal?: AbortSignal) => call<Campaign>('POST', '/campaigns', { brief }, signal),
     getCampaign: (id: string, signal?: AbortSignal) => call<Campaign>('GET', `/campaigns/${encodeURIComponent(id)}`, undefined, signal),
     editContent: (id: string, c: ContentFields) => call<Content>('PUT', `/campaigns/${encodeURIComponent(id)}/content`, c),
-    approve: (id: string, revision: number) => call<Campaign>('POST', `/campaigns/${encodeURIComponent(id)}/approve`, { revision }),
+    // sendAt is an RFC 3339 UTC instant; without it the body is exactly {"revision":n}.
+    approve: (id: string, revision: number, sendAt?: string) => call<Campaign>('POST', `/campaigns/${encodeURIComponent(id)}/approve`, sendAt ? { revision, send_at: sendAt } : { revision }),
+    // The empty object is deliberate: the server requires a JSON body.
+    cancel: (id: string) => call<Campaign>('POST', `/campaigns/${encodeURIComponent(id)}/cancel`, {}),
     listCampaigns: (before?: string) => call<CampaignPage>('GET', before ? `/campaigns?before=${encodeURIComponent(before)}` : '/campaigns'),
     failedMessages: (id: string, after?: number) => call<FailedPage>('GET', `/campaigns/${encodeURIComponent(id)}/messages/failed${after ? `?after=${after}` : ''}`),
     // The empty object is deliberate: the server requires a JSON body.

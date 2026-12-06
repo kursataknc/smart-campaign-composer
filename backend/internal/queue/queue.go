@@ -71,23 +71,37 @@ type Result struct {
 
 const claimSQL = `
 WITH picked AS (
-	SELECT id FROM messages
-	WHERE status = 'queued' AND channel = $1::channel AND next_attempt_at <= $2
-	ORDER BY next_attempt_at, id
+	-- Only rows of a campaign that is open for sending (ADR-0012): filtering here,
+	-- before the LIMIT, keeps a cancelled campaign's rows from using up the batch.
+	SELECT m.id, m.campaign_id FROM messages m JOIN campaigns c ON c.id = m.campaign_id
+	WHERE m.status = 'queued' AND m.channel = $1::channel AND m.next_attempt_at <= $2
+		AND c.status IN ('approved', 'sending')
+	ORDER BY m.next_attempt_at, m.id
 	LIMIT $3
-	FOR UPDATE SKIP LOCKED
+	FOR UPDATE OF m SKIP LOCKED
+), flip AS (
+	-- The campaign's first claim and a cancel are conditional updates of the same
+	-- row: whichever runs first wins, and the other finds the status changed.
+	-- Same statement as the claim: a cancelled caller cannot leave rows claimed
+	-- but unreported, and the campaign cannot lag its first claim.
+	UPDATE campaigns SET status = 'sending'
+	WHERE id IN (SELECT campaign_id FROM picked) AND status = 'approved'
+	RETURNING id
+), open AS (
+	-- A row is leased only if its campaign is sending (it was, when the statement
+	-- began: a sending campaign cannot be cancelled) or this statement just moved
+	-- it there. A campaign that was approved a moment ago and is now cancelled is
+	-- in neither list, so its rows stay queued; the cancel skips them.
+	SELECT id FROM campaigns WHERE id IN (SELECT campaign_id FROM picked) AND status = 'sending'
+	UNION
+	SELECT id FROM flip
 ), upd AS (
 	UPDATE messages m
 	SET status = 'sending', locked_until = $4, attempts = m.attempts + 1
 	FROM picked
-	WHERE m.id = picked.id
-	RETURNING m.id, m.campaign_id AS cid, m.campaign_id::text AS campaign_id, m.user_id, m.channel::text AS channel,
+	WHERE m.id = picked.id AND picked.campaign_id IN (SELECT id FROM open)
+	RETURNING m.id, m.campaign_id::text AS campaign_id, m.user_id, m.channel::text AS channel,
 		coalesce(m.rendered_subject, '') AS subject, m.rendered_body, m.idempotency_key, m.attempts, m.attempt_base
-), flip AS (
-	-- Same statement as the claim: a cancelled caller cannot leave rows claimed
-	-- but unreported, and the campaign cannot lag its first claim.
-	UPDATE campaigns SET status = 'sending'
-	WHERE id IN (SELECT cid FROM upd) AND status = 'approved'
 )
 SELECT upd.id, upd.campaign_id, upd.user_id, upd.channel, upd.subject, upd.rendered_body, upd.idempotency_key, upd.attempts, upd.attempt_base,
 	CASE upd.channel WHEN 'email' THEN u.email ELSE coalesce(u.phone, '') END
@@ -98,7 +112,10 @@ ORDER BY upd.id`
 // statement: no transaction stays open while the caller sends, the lease
 // (locked_until) covers that. attempts is incremented here, so a message that
 // keeps killing its worker is still bounded by the attempt limit. The first
-// claim of a campaign moves it approved -> sending in the same statement.
+// claim of a campaign moves it approved -> sending in the same statement, and
+// rows of a campaign that is not approved or sending (cancelled) are never
+// leased. A worker that loses the first-claim race to another worker or to a
+// cancel gets nothing this round and succeeds on its next poll.
 func (q *Queue) Claim(ctx context.Context, ch provider.Channel, n int, lease time.Duration) ([]Claimed, error) {
 	now := q.clk.Now()
 	rows, err := q.pool.Query(ctx, claimSQL, string(ch), now, n, now.Add(lease))
@@ -230,12 +247,15 @@ func (q *Queue) Consent(ctx context.Context, userID int64, ch provider.Channel) 
 // last message" check, which races under READ COMMITTED). It also completes a
 // campaign approved with nothing to send. Approval writes the status and the
 // messages in one transaction, so a campaign cannot be seen approved without
-// its messages. It returns the ids it completed.
+// its messages. A scheduled campaign with nothing to send is completed only at
+// its send time, so it stays cancellable until then. It returns the ids it
+// completed.
 func (q *Queue) Sweep(ctx context.Context) ([]string, error) {
 	rows, err := q.pool.Query(ctx, `UPDATE campaigns c SET status = 'completed'
 		WHERE c.status IN ('approved', 'sending')
+		AND (c.send_at IS NULL OR c.send_at <= $1)
 		AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.campaign_id = c.id AND m.status IN ('queued', 'sending'))
-		RETURNING c.id::text`)
+		RETURNING c.id::text`, q.clk.Now())
 	if err != nil {
 		return nil, fmt.Errorf("queue: sweep: %w", err)
 	}

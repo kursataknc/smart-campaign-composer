@@ -27,6 +27,10 @@ var messages = map[string]string{
 	"retry_round_stale":           "This campaign was resent from another page or the page is out of date. Reload and check the failed messages again.",
 	"retry_limit_reached":         "This campaign has used all its resend rounds.",
 	"retry_confirmation_required": "Some failed messages may already have been delivered. Confirm that they may be sent again.",
+	"send_at_invalid":             "The send time is not a valid RFC 3339 date and time with an offset (for example 2026-12-02T13:00:00Z).",
+	"send_at_in_past":             "The send time is in the past.",
+	"send_at_too_far":             "The send time is too far ahead (limit: 30 days).",
+	"cancel_too_late":             "Sending has already started, so this campaign can no longer be cancelled.",
 	"segment_missing":             "The campaign has no audience yet.",
 	"content_missing":             "The campaign has no content yet.",
 	"revision_required":           "Approval must name the content revision you reviewed.",
@@ -68,6 +72,12 @@ func problem(err error) (int, string) {
 		return http.StatusConflict, "retry_limit_reached"
 	case errors.Is(err, campaign.ErrRetryConfirmation):
 		return http.StatusConflict, "retry_confirmation_required"
+	case errors.Is(err, campaign.ErrSendAtPast):
+		return http.StatusUnprocessableEntity, "send_at_in_past"
+	case errors.Is(err, campaign.ErrSendAtTooFar):
+		return http.StatusUnprocessableEntity, "send_at_too_far"
+	case errors.Is(err, campaign.ErrCancelTooLate):
+		return http.StatusConflict, "cancel_too_late"
 	case errors.Is(err, campaign.ErrNoSegment):
 		return http.StatusConflict, "segment_missing"
 	case errors.Is(err, campaign.ErrNoContent):

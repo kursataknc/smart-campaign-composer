@@ -37,6 +37,7 @@ export type FlowEvent =
   | { type: 'approved'; campaign: Campaign }
   | { type: 'approve-failed'; code: string }
   | { type: 'resent'; campaign: Campaign }
+  | { type: 'refreshed'; campaign: Campaign } // the campaign as the server has it now (after a cancel)
   | { type: 'reset' }
 
 function fromCampaign(c: Campaign): FlowState {
@@ -94,6 +95,8 @@ export function transition(s: FlowState, e: FlowEvent): FlowState {
       return e.code === 'content_changed' ? { phase: 'stale', campaign: s.campaign, content: s.content } : { phase: 'review', campaign: s.campaign, content: s.content, error: e.code }
     case 'resent':
       return s.phase === 'approved' ? fromCampaign(e.campaign) : s
+    case 'refreshed':
+      return s.phase === 'approved' ? fromCampaign(e.campaign) : s
     case 'reset':
       return { phase: 'empty' }
   }
@@ -107,7 +110,8 @@ export interface Approvable {
 // canApprove is the single source of the Approve button's state and of the
 // reason shown next to it when it is closed. `dirty` means the editor holds
 // text that is not stored yet: Approve acts on the stored revision only.
-export function canApprove(s: FlowState, opts: { dirty?: boolean } = {}): Approvable {
+// `scheduleProblem` is why the picked send time cannot be used (lib/schedule).
+export function canApprove(s: FlowState, opts: { dirty?: boolean; scheduleProblem?: string | null } = {}): Approvable {
   switch (s.phase) {
     case 'review': {
       const seg = s.campaign.segment
@@ -115,6 +119,7 @@ export function canApprove(s: FlowState, opts: { dirty?: boolean } = {}): Approv
         return { ok: false, reason: 'Nobody can receive this campaign, so it cannot be approved. Change the brief and start again.' }
       }
       if (opts.dirty) return { ok: false, reason: 'Save your changes before approving.' }
+      if (opts.scheduleProblem) return { ok: false, reason: opts.scheduleProblem }
       return { ok: true }
     }
     case 'streaming':

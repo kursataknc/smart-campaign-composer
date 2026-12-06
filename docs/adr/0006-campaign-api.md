@@ -52,3 +52,6 @@ Phase 5 connects the marketer to Phases 3-4: brief -> audience and size -> strea
 ## Updated (2026-12-06)
 - **One exception to "one fixed message per code":** `422 brief_unsupported` also carries `reason`, the model's own sentence about which part of the brief cannot be expressed. It is bounded to one line of 200 code points without control or invisible characters, shown as plain text and never logged ([ADR-0009](0009-real-model-eval-and-strict.md)).
 - **D7 gains one edge:** `completed -> sending`, the manual retry of failed messages ([ADR-0011](0011-campaign-list-and-manual-retry.md)). The same ADR adds a campaign list, which ends the protection unguessable ids gave (see "Known limits" there).
+
+## Updated (2026-12-06, Phase 13)
+- **D7 gains `approved -> cancelled`** and approval takes an optional `send_at` (RFC 3339, window 60 s past to 30 days ahead, validated only by the approval that leaves `draft`); `POST /campaigns/{id}/cancel` is new. New codes with fixed sentences: `send_at_invalid` 400, `send_at_in_past` 422, `send_at_too_far` 422, `cancel_too_late` 409. Every time the API returns is UTC. See [ADR-0012](0012-scheduled-sending.md).

@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { ApiError, messageFor } from '../api/errors'
 import type { CampaignListItem } from '../api/types'
+import { describeLocal } from '../lib/schedule'
 import { statusLabels } from '../lib/status'
 import { apiClient } from '../stores/campaign'
 
@@ -32,6 +33,10 @@ async function load(): Promise<void> {
 onMounted(load)
 
 const when = (iso: string) => new Date(iso).toLocaleString()
+const scheduledFor = (iso: string) => {
+  const d = describeLocal(new Date(iso))
+  return `${d.local} (${d.offset})`
+}
 </script>
 
 <template>
@@ -43,7 +48,7 @@ const when = (iso: string) => new Date(iso).toLocaleString()
         <li v-for="c in items" :key="c.id" data-test="campaign-row">
           <RouterLink :to="{ name: 'campaign', params: { id: c.id } }" class="brief-link">{{ c.brief }}</RouterLink>
           <p class="muted">
-            {{ statusLabels[c.status] ?? c.status }} · {{ when(c.created_at) }}
+            <template v-if="c.status === 'approved' && c.send_at">Scheduled for {{ scheduledFor(c.send_at) }}</template><template v-else>{{ statusLabels[c.status] ?? c.status }}</template> · {{ when(c.created_at) }}
             <template v-if="c.messages.total > 0"> · {{ c.messages.sent }} sent, {{ c.messages.failed }} failed, {{ c.messages.skipped }} skipped of {{ c.messages.total }}</template>
           </p>
         </li>

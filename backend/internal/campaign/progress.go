@@ -83,7 +83,9 @@ func (s *Service) Progress(ctx context.Context, id string) (Progress, error) {
 		return Progress{}, fmt.Errorf("campaign: progress: %w", err)
 	}
 	p.Total = p.SMS.total() + p.Email.total()
-	if p.Status != StatusDraft && allSkipped(p, skipped) {
+	// A cancelled campaign's rows are skipped by the cancel, not by their
+	// recipients' consent or length: no warning.
+	if p.Status != StatusDraft && p.Status != StatusCancelled && allSkipped(p, skipped) {
 		// A skipped message may have been delivered by an earlier ambiguous
 		// attempt (consent withdrawn before a resend): then "nothing was
 		// delivered" is not known to be true.

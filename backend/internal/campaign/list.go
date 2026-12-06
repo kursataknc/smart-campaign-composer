@@ -38,6 +38,7 @@ type ListItem struct {
 	Model      string
 	CreatedAt  time.Time
 	ApprovedAt *time.Time
+	SendAt     *time.Time
 	Messages   MessageTotals
 }
 
@@ -45,16 +46,16 @@ type ListItem struct {
 // (created_at, id): campaigns created between two pages move nothing.
 const listSQL = `
 WITH page AS (
-	SELECT id, brief, status, llm_model, created_at, approved_at FROM campaigns
+	SELECT id, brief, status, llm_model, created_at, approved_at, send_at FROM campaigns
 	WHERE $1::uuid IS NULL OR (created_at, id) < (SELECT created_at, id FROM campaigns WHERE id = $1::uuid)
 	ORDER BY created_at DESC, id DESC
 	LIMIT $2
 )
-SELECT p.id::text, p.brief, p.status::text, coalesce(p.llm_model, ''), p.created_at, p.approved_at,
+SELECT p.id::text, p.brief, p.status::text, coalesce(p.llm_model, ''), p.created_at, p.approved_at, p.send_at,
 	count(m.id), count(m.id) FILTER (WHERE m.status = 'sent'),
 	count(m.id) FILTER (WHERE m.status = 'failed'), count(m.id) FILTER (WHERE m.status = 'skipped')
 FROM page p LEFT JOIN messages m ON m.campaign_id = p.id
-GROUP BY p.id, p.brief, p.status, p.llm_model, p.created_at, p.approved_at
+GROUP BY p.id, p.brief, p.status, p.llm_model, p.created_at, p.approved_at, p.send_at
 ORDER BY p.created_at DESC, p.id DESC`
 
 // List returns campaigns newest first, and the cursor of the next page ("" on
@@ -74,7 +75,7 @@ func (s *Service) List(ctx context.Context, o ListOptions) ([]ListItem, string, 
 	items, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (ListItem, error) {
 		var i ListItem
 		var status string
-		err := r.Scan(&i.ID, &i.Brief, &status, &i.Model, &i.CreatedAt, &i.ApprovedAt,
+		err := r.Scan(&i.ID, &i.Brief, &status, &i.Model, &i.CreatedAt, &i.ApprovedAt, &i.SendAt,
 			&i.Messages.Total, &i.Messages.Sent, &i.Messages.Failed, &i.Messages.Skipped)
 		i.Status = Status(status)
 		return i, err

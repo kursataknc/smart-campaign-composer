@@ -335,6 +335,31 @@ describe('approving', () => {
     w.unmount()
   })
 
+  it('approving with a scheduled time sends that UTC time with the revision, and keeps the pick on a refusal', async () => {
+    const original = process.env.TZ
+    process.env.TZ = 'Europe/Istanbul'
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-14T09:00:00Z'))
+    try {
+      const { w, client } = await reviewing({ revision: 3 })
+      client.approve.mockRejectedValueOnce(new ApiError(422, 'send_at_in_past'))
+      await w.get('[data-test=mode-later]').setValue(true)
+      await w.get('[data-test=send-at]').setValue('2026-12-14T14:30')
+      await w.get('[data-test=approve]').trigger('click')
+      await flushPromises()
+      expect(client.approve).toHaveBeenCalledWith(makeCampaign().id, 3, '2026-12-14T11:30:00.000Z')
+      expect(w.get('[data-test=edit-error]').text()).toMatch(/send time is in the past/i)
+      expect((w.get('[data-test=send-at]').element as HTMLInputElement).value).toBe('2026-12-14T14:30')
+      expect(w.get('[data-test=approve]').attributes('disabled')).toBeUndefined()
+      await expectNoA11yViolations(w.element)
+      w.unmount()
+    } finally {
+      vi.useRealTimers()
+      if (original === undefined) delete process.env.TZ
+      else process.env.TZ = original
+    }
+  })
+
   it('shows the approved state with what was queued (notices live in the live panel)', async () => {
     const { w, client } = await reviewing()
     client.approve.mockResolvedValueOnce(

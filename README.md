@@ -64,6 +64,8 @@ ID=$(curl -s -XPOST localhost:8080/campaigns -H 'Content-Type: application/json'
   | sed -n 's/^{"id":"\([^"]*\)".*/\1/p')
 curl -sN -XPOST localhost:8080/campaigns/$ID/content/stream     # preview events, then one final
 curl -s  -XPOST localhost:8080/campaigns/$ID/approve -H 'Content-Type: application/json' -d '{"revision":1}'
+# or schedule it (RFC 3339 with an offset), then change your mind before sending starts:
+#   -d '{"revision":1,"send_at":"2026-12-14T14:30:00+03:00"}'   then   curl -s -XPOST localhost:8080/campaigns/$ID/cancel -H 'Content-Type: application/json' -d '{}'
 curl -sN localhost:8080/campaigns/$ID/events                    # live status until completed
 ```
 
@@ -120,8 +122,12 @@ sequenceDiagram
   U->>API: POST .../content/stream (SSE)
   API->>LLM: stream copy
   API->>DB: store a validated revision
-  U->>API: POST .../approve {"revision": N}
-  API->>DB: one transaction: lock, re-validate, recompute audience, insert messages
+  U->>API: POST .../approve {"revision": N, "send_at": optional}
+  API->>DB: one transaction: lock, re-validate, recompute audience, insert messages due at send_at (or now)
+  opt before the first claim
+    U->>API: POST .../cancel
+    API->>DB: approved -> cancelled, then skip the queued rows
+  end
   W->>DB: claim (SKIP LOCKED) under a lease
   W->>DB: consent still granted?
   W->>Pr: send with an idempotency key
@@ -166,6 +172,8 @@ Queue behaviour is tested against real Postgres, never a mock.
 **Measured rate** (real clock, 8 workers per channel, real Postgres, 350 messages per channel): about 98 msg/s per channel on the development Mac and 88-98 on a 2-CPU Linux container under load, never more than 100 in any one-second window (200 for both channels together). The limiter paces with slots and also caps actual send times, so a stalled process cannot send a burst when it wakes. What it cannot cover is a pause of more than 20 ms between admitting a send and making it.
 
 **Retry:** 5xx, network errors and timeouts back off exponentially with jitter; 429 honours `Retry-After` (capped at 5 minutes) and counts as an attempt; other 4xx fail at once; after `MAX_ATTEMPTS` (5) sends the message is `failed`. An outcome that may have been delivered is marked `ambiguous:` in `last_error`. Details in [ADR-0007](docs/adr/0007-queue-and-dispatch.md).
+
+**Scheduled sending:** approval may carry `send_at` (RFC 3339, any offset, stored and returned in UTC; between 60 seconds ago and 30 days ahead). The audience is frozen at approval and the rows wait with `next_attempt_at = send_at`; the claim already takes only due rows, so nothing is sent early, and consent is checked again when each message goes out. The campaign stays `approved` until its first message is claimed; `POST /campaigns/{id}/cancel` works until then and is `409 cancel_too_late` after. The claim statement itself refuses the rows of a cancelled campaign, so a cancel and a first claim cannot both win. The browser takes the time in its own zone and shows the zone, offset and UTC. Details and the measured cost of the claim gate in [ADR-0012](docs/adr/0012-scheduled-sending.md).
 
 **Manual retry:** once a campaign is `completed`, its failed messages are listed (reason codes, no contact data) and can be sent again, each with a fresh `MAX_ATTEMPTS` budget. A resend names the round it saw (an old tab is refused), a campaign has at most 3 rounds, and messages that may already have been delivered need an explicit confirmation, enforced by the server. All campaigns are listed at `/campaigns`. Details in [ADR-0011](docs/adr/0011-campaign-list-and-manual-retry.md).
 
@@ -263,6 +271,7 @@ Set in `.env`. Defaults work with no changes.
 Chosen scope, not accidents. Each ADR has its full list.
 
 **Scale and delivery**
+- **A scheduled campaign is sent late, not lost, if the server was down at its time.** Example: a "9:00 breakfast offer" scheduled for tomorrow while the dispatcher is down from 08:30 until the evening is delivered in the evening, to everyone, once. Nothing compares the delay with anything (no staleness cutoff); the cancel endpoint works while only the dispatcher is down. Time window: 60 s into the past to 30 days ahead, constants ([ADR-0012](docs/adr/0012-scheduled-sending.md)).
 - **One dispatcher process.** The rate limiter is in-process: two workers would send 200 per second per channel ([ADR-0007](docs/adr/0007-queue-and-dispatch.md)).
 - Delivery is exactly-once only through the provider's idempotency key. A message that fails after an ambiguous attempt may have arrived.
 - **A confirmed resend of an `ambiguous` message can still deliver it twice** if the provider no longer remembers the idempotency key. The server refuses such a resend without an explicit confirmation and allows at most 3 resend rounds per campaign (a constant), but neither can know whether the provider replays: they ask a human and bound the repetition. Campaigns resent before the round counter existed start at round 0 ([ADR-0011](docs/adr/0011-campaign-list-and-manual-retry.md)).
@@ -280,7 +289,7 @@ Chosen scope, not accidents. Each ADR has its full list.
 - The counter's name length is the one stored with the revision. If the audience changed since, it can miss a refusal or warn needlessly ([ADR-0008](docs/adr/0008-frontend-proxy-and-flow.md)).
 - Nothing stops two campaigns from sending the same person the same text.
 - A refresh during streaming loses the stream.
-- Not built: scheduled sending, A/B variants, per-recipient language.
+- Not built: A/B variants, per-recipient language, editing or pausing a scheduled campaign (cancel and approve again).
 - Smaller UI items are listed in [ADR-0008](docs/adr/0008-frontend-proxy-and-flow.md).
 
 ## With more time
@@ -288,8 +297,7 @@ Chosen scope, not accidents. Each ADR has its full list.
 1. Authentication and a limit on model-calling requests, before anything is exposed.
 2. A shared rate budget (Postgres or Redis) so more than one dispatcher can run.
 3. A larger evaluation set written by someone other than the prompt's author, with content quality graded.
-4. Scheduled sending.
-5. Browser end-to-end tests.
+4. Browser end-to-end tests.
 
 ## Verified from a clean clone
 

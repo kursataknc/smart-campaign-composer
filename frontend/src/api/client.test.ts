@@ -52,6 +52,29 @@ describe('client requests', () => {
     expect(calls[0]!.init?.body).toBe('{"revision":3}')
   })
 
+  it('approve with a send time sends it as RFC 3339 UTC', async () => {
+    const calls: Call[] = []
+    const c = createClient({ fetchImpl: fakeFetch(() => json({ id: 'x' }), calls) })
+    await c.approve('abc', 3, '2026-12-14T11:30:00.000Z')
+    expect(JSON.parse(calls[0]!.init!.body as string)).toEqual({ revision: 3, send_at: '2026-12-14T11:30:00.000Z' })
+  })
+
+  it('cancel posts an empty JSON object (the server requires a JSON body)', async () => {
+    const calls: Call[] = []
+    const c = createClient({ fetchImpl: fakeFetch(() => json({ id: 'x' }), calls) })
+    await c.cancel('abc')
+    expect(calls[0]!.url).toBe('/api/campaigns/abc/cancel')
+    expect(calls[0]!.init?.method).toBe('POST')
+    expect(new Headers(calls[0]!.init?.headers).get('Content-Type')).toBe('application/json')
+    expect(calls[0]!.init?.body).toBe('{}')
+  })
+
+  it('the scheduling error codes each have their own sentence', () => {
+    const m = new Set(['send_at_invalid', 'send_at_in_past', 'send_at_too_far', 'cancel_too_late'].map(messageFor))
+    expect(m.size).toBe(4)
+    expect(messageFor('cancel_too_late')).toMatch(/sending has already started/i)
+  })
+
   it('create sends {"brief":...}', async () => {
     const calls: Call[] = []
     const c = createClient({ fetchImpl: fakeFetch(() => json({ id: 'x' }, 201), calls) })
