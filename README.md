@@ -96,7 +96,7 @@ Dark theme shown; light follows the operating system.
 |---|---|
 | ![repeat notice and schedule picker](docs/screenshots/07-schedule-picker.png) | ![scheduled](docs/screenshots/08-scheduled.png) |
 
-A short recording of the whole flow: [docs/screenshots/demo.mp4](docs/screenshots/demo.mp4).
+A short recording of the flow, including the repeat notice on a second campaign with the same text: [docs/screenshots/demo.mp4](docs/screenshots/demo.mp4).
 
 ## Architecture
 
