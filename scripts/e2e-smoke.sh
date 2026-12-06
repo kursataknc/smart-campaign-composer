@@ -2,7 +2,15 @@
 # API-level end-to-end smoke test through the frontend's proxy, against the
 # running stack (make up, or docker compose up -d --build). It walks the same
 # requests the browser makes: brief -> stream -> edit -> stale approve -> approve
-# -> live events until completed -> list, failed view, resend. Uses only curl, sed, grep and awk.
+# -> live events until completed -> list, failed view, resend rounds. Uses only curl, sed, grep and awk.
+#
+# The resend gate (round, confirmation, limit) needs failed messages, and the
+# stack's mock provider rarely fails one. An assertion the stack cannot reach is
+# printed as "SKIPPED: <why>", never silently passed; the Go tests are the real
+# proof. To reach all of them, start the stack with heavy faults, e.g.
+#   MOCK_SERVER_ERROR_RATE=0.9 MOCK_DELAY_RATE=0.01 MOCK_DELAY_MS=11000 make up
+# (9 in 10 attempts answer 5xx, so most messages fail every round; 1 in 100 is
+# slower than SEND_TIMEOUT_SECONDS=10, which makes some failures ambiguous).
 set -eu
 
 PORT=$(sh "$(dirname "$0")/env-get.sh" FRONTEND_PORT 8081)
@@ -101,15 +109,84 @@ step="failed messages are readable without contact data"
 code=$(curl -s -o "$WORK/f.json" -w '%{http_code}' "$API/campaigns/$ID/messages/failed")
 [ "$code" = "200" ] || fail "expected 200, got $code"
 grep -q '"phone"\|"to":\|@example\|last_error' "$WORK/f.json" && fail "contact data or provider text in the failed view"
-FAILED=$(num total < "$WORK/f.json")
 ok
 
-step="resend the failed messages (there were $FAILED)"
-code=$(curl -s -o "$WORK/r.json" -w '%{http_code}' -X POST -H 'Content-Type: application/json' --data '{}' "$API/campaigns/$ID/retry-failed")
-[ "$code" = "200" ] || fail "expected 200, got $code: $(head -c 300 "$WORK/r.json")"
-[ "$(num requeued < "$WORK/r.json")" = "$FAILED" ] || fail "requeued is not $FAILED: $(head -c 100 "$WORK/r.json")"
-curl -sN --max-time 90 "$API/campaigns/$ID/events" > "$WORK/events2.txt" || true
-grep '^data:' "$WORK/events2.txt" | tail -1 | grep -q '"status":"completed"' || fail "not completed again after the resend"
+# The page's own numbers sit before its message list; the list also has an
+# "ambiguous" key per message, which num would otherwise pick.
+page_num() { sed 's/"messages":.*$//' "$WORK/f.json" | num "$1"; }
+read_failed() {
+  code=$(curl -s -o "$WORK/f.json" -w '%{http_code}' "$API/campaigns/$ID/messages/failed")
+  [ "$code" = "200" ] || fail "failed view: expected 200, got $code"
+  FAILED=$(page_num total); AMBIG=$(page_num ambiguous); ROUND=$(page_num retry_round); MAXR=$(page_num max_retry_rounds)
+  [ -n "$FAILED" ] && [ -n "$AMBIG" ] && [ -n "$ROUND" ] && [ -n "$MAXR" ] || fail "the failed view lacks total, ambiguous, retry_round or max_retry_rounds: $(head -c 200 "$WORK/f.json")"
+}
+resend() { # round confirm -> HTTP status in $code, body in r.json
+  code=$(curl -s -o "$WORK/r.json" -w '%{http_code}' -X POST -H 'Content-Type: application/json' --data "$1" "$API/campaigns/$ID/retry-failed")
+}
+expect_code() { # status error-code
+  [ "$code" = "$1" ] && grep -q "\"code\":\"$2\"" "$WORK/r.json" || fail "expected $1 $2, got $code: $(head -c 200 "$WORK/r.json")"
+}
+wait_completed() {
+  curl -sN --max-time 150 "$API/campaigns/$ID/events" > "$WORK/events2.txt" || true
+  grep '^data:' "$WORK/events2.txt" | tail -1 | grep -q '"status":"completed"' || fail "not completed again after the resend"
+}
+
+read_failed
+echo "note: $FAILED failed, $AMBIG possibly delivered, round $ROUND of $MAXR"
+
+step="a resend without a round is refused"
+resend '{}'; expect_code 400 invalid_request
+resend '{"confirm_ambiguous":true}'; expect_code 400 invalid_request
 ok
+
+step="a resend naming another round is refused (old tab)"
+BEFORE=$FAILED; BEFORE_ROUND=$ROUND
+resend "{\"round\":$((ROUND + 1)),\"confirm_ambiguous\":true}"; expect_code 409 retry_round_stale
+read_failed
+[ "$FAILED" = "$BEFORE" ] && [ "$ROUND" = "$BEFORE_ROUND" ] || fail "a refused resend changed the campaign"
+ok
+
+# Rounds: each resend names the round it read; with messages that may have been
+# delivered it must also confirm. Stop when nothing failed any more.
+GATE_SEEN=0
+LIMIT_SEEN=0
+while :; do
+  read_failed
+  if [ "$FAILED" = "0" ]; then
+    echo "SKIPPED: resend round $ROUND: no failed messages left, so there is nothing to resend (the stack's mock provider rarely fails; see the header of this script for fault settings)"
+    break
+  fi
+  if [ "$ROUND" -ge "$MAXR" ]; then
+    step="the fourth round is refused: all $MAXR rounds are used"
+    resend "{\"round\":$ROUND,\"confirm_ambiguous\":true}"; expect_code 409 retry_limit_reached
+    BEFORE=$FAILED
+    read_failed
+    [ "$FAILED" = "$BEFORE" ] || fail "a refused resend changed the failed count"
+    ok
+    LIMIT_SEEN=1
+    break
+  fi
+  CONFIRM=false
+  if [ "$AMBIG" -gt 0 ]; then
+    step="round $ROUND: without confirmation the resend is refused and nothing is queued"
+    resend "{\"round\":$ROUND}"; expect_code 409 retry_confirmation_required
+    BEFORE=$FAILED
+    read_failed
+    [ "$FAILED" = "$BEFORE" ] || fail "a refused resend changed the failed count ($BEFORE -> $FAILED)"
+    ok
+    CONFIRM=true
+    GATE_SEEN=1
+  fi
+  step="round $ROUND: resend the failed messages (there were $FAILED)"
+  BEFORE=$FAILED
+  resend "{\"round\":$ROUND,\"confirm_ambiguous\":$CONFIRM}"
+  [ "$code" = "200" ] || fail "expected 200, got $code: $(head -c 300 "$WORK/r.json")"
+  [ "$(num requeued < "$WORK/r.json")" = "$BEFORE" ] || fail "requeued is not $BEFORE: $(head -c 100 "$WORK/r.json")"
+  wait_completed
+  ok
+done
+
+[ "$GATE_SEEN" = "1" ] || echo "SKIPPED: confirmation gate: no failed message was possibly delivered on this stack, so the 409 retry_confirmation_required path did not run here (Go tests: TestRetryFailed_AmbiguousWithoutConfirmationIsRefusedAndQueuesNothing, TestRetryFailedEndpoint_AmbiguousNeedsConfirmation)"
+[ "$LIMIT_SEEN" = "1" ] || echo "SKIPPED: round limit: the failures ran out before round $MAXR, so retry_limit_reached did not run here (Go tests: TestRetryFailed_RoundLimit, TestRetryFailedEndpoint_StaleRoundAndLimit)"
 
 echo "OK: end-to-end smoke test passed (campaign $ID)"
