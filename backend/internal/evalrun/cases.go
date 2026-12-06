@@ -53,3 +53,16 @@ func LoadCases(path string) (segment.Catalog, []Case, error) {
 	}
 	return segment.Catalog(f.Catalog), f.Cases, nil
 }
+
+// ParseHoldout reads EVAL_HOLDOUT: empty runs the normal briefs, "only" runs
+// just the held-out ones. Anything else is an error, because the run is billed
+// and a typo such as EVAL_HOLDOUT=1 must not quietly run the other set.
+func ParseHoldout(v string) (only bool, err error) {
+	switch v {
+	case "":
+		return false, nil
+	case "only":
+		return true, nil
+	}
+	return false, fmt.Errorf("evalrun: EVAL_HOLDOUT must be empty or \"only\", got %q", v)
+}
