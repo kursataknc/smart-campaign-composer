@@ -17,7 +17,7 @@ export async function forgeFailures(campaignId: string, n: { transient: number; 
       SELECT id, row_number() OVER (ORDER BY id) AS n FROM messages
       WHERE campaign_id = '${id}' AND status = 'sent' AND channel = 'sms' ORDER BY id LIMIT ${total}
     ), upd AS (
-      UPDATE messages m SET status = 'failed', attempts = 5, provider_message_id = NULL, sent_at = NULL, locked_until = NULL,
+      UPDATE messages m SET status = 'failed', attempts = m.attempt_base + 5, provider_message_id = NULL, sent_at = NULL, locked_until = NULL,
              last_error = CASE WHEN p.n <= ${t} THEN 'transient: http 503' ELSE 'ambiguous: timeout' END
       FROM picked p WHERE m.id = p.id RETURNING m.id, p.n
     ), ins AS (
