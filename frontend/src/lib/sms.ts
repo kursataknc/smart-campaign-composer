@@ -2,6 +2,8 @@
 // it takes (ADR-0010). An estimate for information only: the product limit stays
 // 160 code points (runes.ts).
 
+import { fillFirstName } from './template'
+
 // GSM 03.38 default alphabet in code order, without ESC and without 0x09, where
 // sources disagree between Ç and ç: both count as outside GSM-7 (ADR-0010 D4).
 export const GSM7_BASIC = '@£$¥èéùìò\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !"#¤%&\'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà'
@@ -40,4 +42,15 @@ export function smsSize(text: string): SmsSize {
     used += cost
   }
   return { encoding, units, segments }
+}
+
+// smsEstimate counts a template for a first name of `names` characters. The
+// browser knows only that length, and the letters decide the encoding, so the
+// name is counted twice: inside GSM-7 (plain) and outside it (wide). wide is
+// null when it would say the same.
+export function smsEstimate(template: string, names: number): { plain: SmsSize; wide: SmsSize | null } {
+  const plain = smsSize(fillFirstName(template, 'x'.repeat(names)))
+  const wide = smsSize(fillFirstName(template, 'ş'.repeat(names)))
+  const same = wide.encoding === plain.encoding && wide.segments === plain.segments
+  return { plain, wide: same ? null : wide }
 }

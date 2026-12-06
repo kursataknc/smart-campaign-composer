@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { GSM7_BASIC, GSM7_EXTENSION, smsSize, type SmsEncoding } from './sms'
+import { GSM7_BASIC, GSM7_EXTENSION, smsEstimate, smsSize, type SmsEncoding } from './sms'
 
 // The expected numbers were worked out from the character tables, not produced
 // by the code under test.
@@ -34,5 +34,32 @@ describe('GSM 03.38 tables', () => {
       0xbf, ...range(0x61, 0x7a), 0xe4, 0xf6, 0xf1, 0xfc, 0xe0,
     ])
     expect(cp(GSM7_EXTENSION)).toEqual([0x0c, 0x5e, 0x7b, 0x7d, 0x5c, 0x5b, 0x7e, 0x5d, 0x7c, 0x20ac])
+  })
+})
+
+describe('smsEstimate', () => {
+  it('gives both results when the name decides the encoding', () => {
+    expect(smsEstimate('Hi {{first_name}}!' + 'a'.repeat(60), 10)).toEqual({
+      plain: { encoding: 'GSM-7', units: 74, segments: 1 },
+      wide: { encoding: 'UCS-2', units: 74, segments: 2 },
+    })
+  })
+
+  it('still gives both when only the encoding differs, not the segment count', () => {
+    expect(smsEstimate('Hi {{first_name}}', 10).wide).toEqual({ encoding: 'UCS-2', units: 13, segments: 1 })
+  })
+
+  it('gives one result when the copy is already UCS-2, or has no variable', () => {
+    expect(smsEstimate('ş {{first_name}}', 10).wide).toBeNull()
+    expect(smsEstimate('hello', 10).wide).toBeNull()
+  })
+
+  it('counts the name at the given length, spaced form too', () => {
+    expect(smsEstimate('{{ first_name }}', 25).plain.units).toBe(25)
+  })
+
+  it('counts an unknown or unclosed variable as typed, braces costing 2', () => {
+    expect(smsEstimate('{{city}}', 10).plain).toEqual({ encoding: 'GSM-7', units: 12, segments: 1 })
+    expect(smsEstimate('{{first_name', 10).plain.units).toBe(14)
   })
 })

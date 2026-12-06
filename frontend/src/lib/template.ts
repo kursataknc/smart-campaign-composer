@@ -68,8 +68,13 @@ export function nameRunes(stored: number | undefined): number {
   return typeof stored === 'number' && Number.isInteger(stored) && stored > FIRST_NAME_FALLBACK_RUNES ? stored : FIRST_NAME_FALLBACK_RUNES
 }
 
+// fillFirstName puts filler where the backend would put the recipient's name.
+export function fillFirstName(s: string, filler: string): string {
+  return s.replace(/\{\{\s*first_name\s*\}\}/g, () => filler)
+}
+
 export function estimateRunes(s: string, names: number): number {
-  return runeCount(s.replace(/\{\{\s*first_name\s*\}\}/g, 'x'.repeat(names)))
+  return runeCount(fillFirstName(s, 'x'.repeat(names)))
 }
 
 export function checkEstimate(text: string, limit: number, names: number): LimitCheck {
