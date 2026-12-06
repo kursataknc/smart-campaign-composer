@@ -160,7 +160,7 @@ function save() {
           <button type="submit" data-test="save" :disabled="locked || !dirty || overLimit">{{ phase === 'saving' ? 'Saving…' : 'Save changes' }}</button>
         </div>
       </form>
-      <ApproveBar :state="state" :dirty="dirty" @approve="store.approve()" />
+      <ApproveBar :state="state" :dirty="dirty" @approve="(o) => store.approve(o)" />
     </template>
 
     <!-- Approved: the content is read only -->

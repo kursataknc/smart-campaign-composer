@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import type { Counts } from '../api/types'
+import { messageFor } from '../api/errors'
+import { describeLocal } from '../lib/schedule'
 import { statusLabels } from '../lib/status'
 import { useAnnounceStore } from '../stores/announce'
 import { useCampaignStore } from '../stores/campaign'
@@ -23,8 +25,41 @@ const done = computed(() => sms.value.sent + sms.value.failed + sms.value.skippe
 const failed = computed(() => sms.value.failed + email.value.failed)
 const percent = computed(() => (total.value > 0 ? Math.min(100, Math.round((done.value / total.value) * 100)) : 0))
 
-const status = computed(() => snap.value?.status ?? campaign.value?.status ?? 'approved')
+// A campaign this page just cancelled is cancelled, whatever the last snapshot
+// (taken before the cancel) still says.
+const status = computed(() => (campaign.value?.status === 'cancelled' ? 'cancelled' : (snap.value?.status ?? campaign.value?.status ?? 'approved')))
 const statusText = computed(() => statusLabels[status.value])
+
+// Scheduled sending (ADR-0012): the time is shown in the person's own zone and
+// in UTC. Cancel exists while the campaign is approved and nothing was claimed:
+// the campaign store's own status must agree, so a cancel that came too late
+// removes the button at once instead of at the next snapshot.
+const sendAt = computed(() => (approval.value?.send_at ? new Date(approval.value.send_at) : null))
+const sendAtText = computed(() => (sendAt.value ? describeLocal(sendAt.value) : null))
+const pending = computed(() => status.value === 'approved' && campaign.value?.status === 'approved' && sendAt.value !== null)
+const upcoming = computed(() => pending.value && sendAt.value !== null && sendAt.value.getTime() > Date.now())
+const confirming = ref(false)
+const cancelButton = ref<HTMLButtonElement | null>(null)
+const keepButton = ref<HTMLButtonElement | null>(null)
+async function askCancel(): Promise<void> {
+  confirming.value = true
+  await nextTick()
+  keepButton.value?.focus() // the safe answer is the one under the keyboard
+}
+async function keep(): Promise<void> {
+  confirming.value = false
+  await nextTick()
+  cancelButton.value?.focus()
+}
+async function confirmCancel(): Promise<void> {
+  const changed = await campaignStore.cancel()
+  confirming.value = false
+  await nextTick()
+  // Cancelled (or too late): the button is gone, keep the keyboard user here.
+  // A failure leaves the button: put focus back on it to try again.
+  if (changed) statusLine.value?.focus()
+  else cancelButton.value?.focus()
+}
 
 const statusLine = ref<HTMLElement | null>(null)
 async function resend(o: { round: number; confirmAmbiguous: boolean }): Promise<void> {
@@ -62,6 +97,7 @@ watch(
   () => snap.value?.status,
   (s) => {
     if (!s) return
+    if (s === 'cancelled') return announce.say('The campaign was cancelled. Nothing was sent.')
     announce.say(`${statusText.value}: ${done.value} of ${total.value} done.` + (s === 'completed' ? ` ${sms.value.sent + email.value.sent} sent, ${failed.value} failed.` : ''))
   },
 )
@@ -78,6 +114,22 @@ const cols = ['queued', 'sending', 'sent', 'failed', 'skipped'] as const
     <p ref="statusLine" tabindex="-1" data-test="status-line">
       Status: <strong data-test="status">{{ statusText }}</strong>
     </p>
+    <div v-if="pending" class="notice" data-test="schedule-box">
+      <p v-if="upcoming && sendAtText" data-test="scheduled">
+        <strong data-mark="Scheduled:">Scheduled for {{ sendAtText.local }}</strong> in your time zone, {{ sendAtText.zone }} ({{ sendAtText.offset }}), which is {{ sendAtText.utc }}. Nothing is sent before then.
+      </p>
+      <p v-else data-test="waiting">The send time has passed. The campaign is waiting to start; the first message goes out as soon as the sender picks it up.</p>
+      <div v-if="!confirming" class="row">
+        <button ref="cancelButton" type="button" data-test="cancel" @click="askCancel">Cancel scheduled send</button>
+      </div>
+      <div v-else class="row" role="group" aria-label="Confirm cancelling" data-test="cancel-confirm">
+        <p>Cancel this campaign? {{ total }} {{ total === 1 ? 'message' : 'messages' }} will not be sent. This cannot be undone.</p>
+        <button ref="keepButton" type="button" data-test="cancel-keep" :disabled="campaignStore.cancelling" @click="keep">Keep it scheduled</button>
+        <button type="button" data-test="cancel-yes" :disabled="campaignStore.cancelling" @click="confirmCancel">{{ campaignStore.cancelling ? 'Cancelling…' : 'Yes, cancel it' }}</button>
+      </div>
+    </div>
+    <p v-if="campaignStore.cancelError" class="notice error" role="alert" data-test="cancel-error">{{ messageFor(campaignStore.cancelError) }}</p>
+    <p v-if="status === 'cancelled'" class="notice ok" data-test="cancelled-note"><strong data-mark="Cancelled:">Cancelled.</strong> Nothing was sent: the queued messages were skipped.</p>
     <p v-if="live.phase === 'connecting'" class="muted" data-test="connection">Connecting to live status…</p>
     <p v-else-if="live.phase === 'reconnecting'" class="notice warn" data-test="connection">Reconnecting… the numbers below are the last ones received.</p>
     <div v-else-if="live.phase === 'lost'" class="notice error" role="alert" data-test="lost">

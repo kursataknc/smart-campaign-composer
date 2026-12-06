@@ -30,6 +30,8 @@ export interface ContentFields {
 
 export interface Approval {
   approved_at: string
+  // When the messages become due (RFC 3339, UTC); null or absent: sent at approval.
+  send_at?: string | null
   audience: Audience
   queued: Audience
   skipped_over_limit: number
@@ -47,6 +49,8 @@ export interface Campaign {
   segment: Segment | null
   content: Content | null
   approval: Approval | null
+  // Set when the campaign was cancelled before sending started.
+  cancelled_at?: string | null
 }
 
 export interface Counts {
@@ -80,6 +84,7 @@ export interface CampaignListItem {
   model: string
   created_at: string
   approved_at: string | null
+  send_at?: string | null
   messages: { total: number; sent: number; failed: number; skipped: number }
 }
 

@@ -25,6 +25,26 @@ beforeEach(() => {
   document.body.innerHTML = ''
 })
 
+describe('campaign list: scheduled sending', () => {
+  it('shows when a scheduled campaign will start, in local time with the offset', async () => {
+    const original = process.env.TZ
+    process.env.TZ = 'Europe/Istanbul'
+    try {
+      setClient(fakeClient({ listCampaigns: vi.fn(async () => ({ campaigns: [makeListItem({ id: 's1', status: 'approved', send_at: '2026-12-14T11:30:00Z' }), makeListItem({ id: 's2', status: 'cancelled' })], next_before: null })) as never }))
+      const { w } = await boot()
+      const [first, second] = w.findAll('[data-test=campaign-row]')
+      expect(first!.text()).toMatch(/Scheduled for .*14:30.*UTC\+03:00/)
+      expect(second!.text()).toMatch(/Cancelled/)
+      expect(second!.text()).not.toMatch(/Scheduled for/)
+      await expectNoA11yViolations(w.element)
+      w.unmount()
+    } finally {
+      if (original === undefined) delete process.env.TZ
+      else process.env.TZ = original
+    }
+  })
+})
+
 describe('campaign list', () => {
   it('is linked from the header and lists campaigns with links and counts', async () => {
     setClient(fakeClient({ listCampaigns: vi.fn(async () => ({ campaigns: [makeListItem({ id: 'a1', brief: 'First', messages: { total: 5, sent: 3, failed: 2, skipped: 0 } })], next_before: null })) as never }))

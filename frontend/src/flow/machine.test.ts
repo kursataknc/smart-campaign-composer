@@ -174,3 +174,25 @@ describe('canApprove', () => {
     expect(r.reason).toMatch(/save/i)
   })
 })
+
+describe('scheduled sending', () => {
+  const approvedState: FlowState = { phase: 'approved', campaign: makeCampaign({ status: 'approved' }) }
+
+  it('a refreshed campaign replaces the approved one (after a cancel, or a cancel that came too late)', () => {
+    const cancelled = makeCampaign({ status: 'cancelled' })
+    expect(run(approvedState, { type: 'refreshed', campaign: cancelled })).toEqual({ phase: 'approved', campaign: cancelled })
+  })
+
+  it('a refreshed campaign is ignored outside the approved phase', () => {
+    expect(run(review(), { type: 'refreshed', campaign: makeCampaign({ status: 'cancelled' }) })).toEqual(review())
+  })
+
+  it('a schedule problem closes Approve with its reason, and no problem leaves it as it was', () => {
+    expect(canApprove(review(), { scheduleProblem: 'The send time is in the past.' })).toEqual({ ok: false, reason: 'The send time is in the past.' })
+    expect(canApprove(review(), { scheduleProblem: null })).toEqual({ ok: true })
+  })
+
+  it('unsaved changes still come first', () => {
+    expect(canApprove(review(), { dirty: true, scheduleProblem: 'x' }).reason).toMatch(/save your changes/i)
+  })
+})

@@ -79,7 +79,7 @@ export const useLiveStore = defineStore('live', () => {
       const p = parseProgress((e as MessageEvent).data as string)
       if (!p) return
       snapshot.value = p
-      if (p.status === 'completed') {
+      if (p.status === 'completed' || p.status === 'cancelled') { // the server hangs up after either
         phase.value = 'completed'
         close()
       } else phase.value = 'live'

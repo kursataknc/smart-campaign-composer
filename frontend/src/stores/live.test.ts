@@ -40,6 +40,15 @@ describe('live store', () => {
     expect(src().closed).toBe(true)
   })
 
+  it('a cancelled event is terminal too: the source is closed and does not reconnect', () => {
+    const live = useLiveStore()
+    live.connect('abc')
+    src().emit('status', snapshot({ status: 'cancelled' }))
+    expect(live.phase).toBe('completed')
+    expect(src().closed).toBe(true)
+    expect(live.snapshot?.status).toBe('cancelled')
+  })
+
   it('a completed event after several updates closes the source', () => {
     const live = useLiveStore()
     live.connect('abc')
