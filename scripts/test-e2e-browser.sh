@@ -22,5 +22,22 @@ refuses "a repeated port is refused" "used twice" E2E_SERVER_PORT=18081
 refuses "a non-numeric port is refused" "not a number" E2E_MOCK_PORT=abc
 out=$(run); code=$?
 [ "$code" = 0 ] && case "$out" in *"project composer-e2e"*) ok "the defaults pass the checks" ;; *) bad "defaults: $out" ;; esac || { [ "$code" = 0 ] || bad "defaults: exit $code: $out"; }
+# The artifact guard: what a failed CI run uploads must not carry a key or a credential header.
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+key=$(printf 'sk-ant-%s' abcdefghijklmnopqrstuvwxyz0123456789)
+guard() { sh scripts/e2e-artifacts-guard.sh "$@" >/dev/null 2>&1; }
+mkdir "$tmp/clean" && echo "ordinary page text" > "$tmp/clean/a.txt"
+guard "$tmp/clean" && ok "a clean artifact directory passes" || bad "a clean directory was refused"
+mkdir "$tmp/key" && echo "token $key" > "$tmp/key/a.txt"
+guard "$tmp/key" && bad "a key in a text file passed" || ok "a key in a text file is refused"
+mkdir "$tmp/zipped" "$tmp/zsrc" && echo "token $key" > "$tmp/zsrc/trace.network" && (cd "$tmp/zsrc" && zip -q ../zipped/trace.zip trace.network)
+guard "$tmp/zipped" && bad "a key inside a trace zip passed" || ok "a key inside a trace zip is refused"
+mkdir "$tmp/hdr" && echo '{"headers":{"Authorization": "Bearer abc"}}' > "$tmp/hdr/a.json"
+guard "$tmp/hdr" && bad "an authorization header passed" || ok "an authorization header is refused"
+mkdir "$tmp/hdr2" && echo 'x-api-key: abc' > "$tmp/hdr2/a.txt"
+guard "$tmp/hdr2" && bad "an x-api-key header passed" || ok "an x-api-key header is refused"
+guard "$tmp/missing" && ok "a missing directory is not an error" || bad "a missing directory failed the guard"
+
 [ "$fail" = 0 ] && echo "all e2e-browser safety checks passed"
 exit $fail

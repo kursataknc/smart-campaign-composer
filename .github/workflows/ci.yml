@@ -86,3 +86,52 @@ jobs:
       - name: logs on failure
         if: failure()
         run: docker compose logs --no-color | tail -200
+
+  # Browser end-to-end tests (Playwright, Chromium). Its own compose project and
+  # ports; the other jobs and `make test` never download a browser. No retries:
+  # a failing test is a finding. On failure the traces and screenshots are
+  # uploaded, but only after scripts/e2e-artifacts-guard.sh found no key or
+  # credential header in them (the job has no secrets, and the data is fake).
+  browser-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+      - name: Playwright version (from the lockfile)
+        id: pw
+        run: echo "version=$(node -p "require('./e2e/package-lock.json').packages['node_modules/@playwright/test'].version")" >> "$GITHUB_OUTPUT"
+      - name: Chromium cache
+        id: browser-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+      - run: npm ci --no-audit --no-fund
+        working-directory: e2e
+      - name: Chromium and its system packages (cache miss)
+        if: steps.browser-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+        working-directory: e2e
+      - name: System packages for the cached Chromium (cache hit)
+        if: steps.browser-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+        working-directory: e2e
+      - run: make e2e-browser
+      - name: scan the artifacts for keys and credential headers
+        id: guard
+        if: failure()
+        run: sh scripts/e2e-artifacts-guard.sh e2e/test-results e2e/playwright-report
+      - name: upload traces and screenshots
+        if: always() && steps.guard.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-e2e-artifacts
+          path: |
+            e2e/test-results
+            e2e/playwright-report
+          retention-days: 7
+          if-no-files-found: ignore
