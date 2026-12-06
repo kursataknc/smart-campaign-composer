@@ -7,6 +7,7 @@ import { useAnnounceStore } from '../stores/announce'
 import { useCampaignStore } from '../stores/campaign'
 import ApproveBar from './ApproveBar.vue'
 import Counter from './Counter.vue'
+import SmsSegments from './SmsSegments.vue'
 import TemplatePreview from './TemplatePreview.vue'
 
 const store = useCampaignStore()
@@ -138,8 +139,9 @@ function save() {
       </div>
       <form novalidate @submit.prevent="save">
         <label :for="`${uid}-sms`">SMS</label>
-        <textarea :id="`${uid}-sms`" ref="smsEl" v-model="sms" data-test="sms" :disabled="locked" :aria-describedby="`${uid}-sms-count ${uid}-sms-vars`" :aria-invalid="tooLong(sms, LIMITS.sms)" />
+        <textarea :id="`${uid}-sms`" ref="smsEl" v-model="sms" data-test="sms" :disabled="locked" :aria-describedby="`${uid}-sms-count ${sms ? `${uid}-sms-segments ` : ''}${uid}-sms-vars`" :aria-invalid="tooLong(sms, LIMITS.sms)" />
         <p class="muted"><Counter :id="`${uid}-sms-count`" data-test="sms-count" :text="sms" :limit="LIMITS.sms" :names="names" /></p>
+        <SmsSegments v-if="sms" :id="`${uid}-sms-segments`" :text="sms" :names="names" />
         <p :id="`${uid}-sms-vars`" data-test="sms-vars" :class="{ 'notice warn': smsWarn.length }">{{ smsWarn.join(' ') }}</p>
 
         <label :for="`${uid}-subject`">Email subject</label>
@@ -152,7 +154,7 @@ function save() {
         <p class="muted"><Counter :id="`${uid}-body-count`" data-test="body-count" :text="body" :limit="LIMITS.emailBody" :names="names" /></p>
         <p :id="`${uid}-body-vars`" data-test="body-vars" :class="{ 'notice warn': bodyWarn.length }">{{ bodyWarn.join(' ') }}</p>
 
-        <p class="muted">Limits count characters (Unicode code points). <code>{{ firstNameTag }}</code> is counted as {{ names }} characters: the longest first name in your audience when this version was saved (at least 10). The server has the last word: it checks a change against today's audience, and skips anyone whose name no longer fits at approval.</p>
+        <p class="muted">Limits count characters (Unicode code points). <code>{{ firstNameTag }}</code> is counted as {{ names }} characters: the longest first name in your audience when this version was saved (at least 10). The server has the last word: it checks a change against today's audience, and skips anyone whose name no longer fits at approval. The SMS segment figure is an estimate for information only (it affects cost, not the limit): operators can count differently, and national language tables are not counted.</p>
         <div v-if="editError" class="notice error" role="alert" data-test="edit-error">{{ messageFor(editError) }}</div>
         <div class="row">
           <button type="submit" data-test="save" :disabled="locked || !dirty || overLimit">{{ phase === 'saving' ? 'Saving…' : 'Save changes' }}</button>
