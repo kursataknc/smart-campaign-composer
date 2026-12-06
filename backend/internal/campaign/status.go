@@ -25,13 +25,14 @@ var ErrInvalidTransition = errors.New("invalid campaign status transition")
 // allowed is the only definition of the state machine. draft -> approved is
 // written by this package; approved -> sending -> completed by the dispatcher
 // (queue). completed -> sending is the manual retry of failed messages
-// (RetryFailed). cancelled has no transition yet.
+// (RetryFailed). approved -> cancelled is Cancel: allowed only while no message was
+// claimed, because the first claim moves the campaign to sending (ADR-0012).
 //
 // approved -> completed exists for a campaign with nothing to send (empty
 // audience, or every recipient skipped before sending): see queue.Sweep.
 var allowed = map[Status][]Status{
 	StatusDraft:     {StatusApproved},
-	StatusApproved:  {StatusSending, StatusCompleted},
+	StatusApproved:  {StatusSending, StatusCompleted, StatusCancelled},
 	StatusSending:   {StatusCompleted},
 	StatusCompleted: {StatusSending},
 }

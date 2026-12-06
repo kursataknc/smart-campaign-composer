@@ -13,6 +13,7 @@ func TestTransitions_AllPairs(t *testing.T) {
 		{StatusApproved, StatusCompleted}: true, // empty audience or every recipient skipped: nothing to send
 		{StatusSending, StatusCompleted}:  true,
 		{StatusCompleted, StatusSending}:  true, // manual retry of failed messages (ADR-0011)
+		{StatusApproved, StatusCancelled}: true, // cancel before the first claim (ADR-0012)
 	}
 	for _, from := range all {
 		for _, to := range all {
