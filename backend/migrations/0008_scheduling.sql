@@ -3,5 +3,4 @@
 -- carry it in next_attempt_at. cancelled_at is set by Cancel.
 ALTER TABLE campaigns
     ADD COLUMN send_at      timestamptz,
-    ADD COLUMN cancelled_at timestamptz,
-    ADD CONSTRAINT campaigns_cancelled_at_ck CHECK ((cancelled_at IS NOT NULL) = (status = 'cancelled'));
+    ADD COLUMN cancelled_at timestamptz;
