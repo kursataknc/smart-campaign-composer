@@ -42,7 +42,7 @@ function approve(): void {
         <input :id="`${id}-at`" v-model="value" type="datetime-local" data-test="send-at" :min="bounds?.min" :max="bounds?.max" :aria-describedby="`${id}-zone`" :aria-invalid="problem !== null && value !== ''" />
         <div :id="`${id}-zone`" data-test="zone-note" class="muted">
           <template v-if="described">
-            Sends on {{ described.local }} in your time zone, {{ described.zone }} ({{ described.offset }}), which is {{ described.utc }}.
+            Sends on {{ described.local }} in your time zone, {{ described.zone }} ({{ described.offset }}), which is <span class="nowrap">{{ described.utc }}</span>.
           </template>
           <template v-else>Times are in your local time zone. The server stores and sends them as UTC.</template>
         </div>
