@@ -50,7 +50,7 @@ func NewEmpty(t *testing.T) *pgxpool.Pool {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	admin, err := pgxpool.New(ctx, adminURL)
+	admin, err := newPool(ctx, adminURL, 1)
 	if err != nil {
 		t.Fatalf("testdb: connect admin: %v", err)
 	}
@@ -66,7 +66,7 @@ func NewEmpty(t *testing.T) *pgxpool.Pool {
 	}
 
 	u.Path = "/" + name
-	pool, err := pgxpool.New(ctx, u.String())
+	pool, err := newPool(ctx, u.String(), maxTestConns)
 	if err != nil {
 		t.Fatalf("testdb: connect: %v", err)
 	}
@@ -79,4 +79,18 @@ func NewEmpty(t *testing.T) *pgxpool.Pool {
 		admin.Close()
 	})
 	return pool
+}
+
+// maxTestConns bounds each test database's pool. Packages run in parallel and
+// every test owns a pool; the pgx default (one connection per CPU) let a full
+// run reach the server's 100-connection limit ("too many clients already").
+const maxTestConns = 4
+
+func newPool(ctx context.Context, url string, maxConns int32) (*pgxpool.Pool, error) {
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, err
+	}
+	cfg.MaxConns = maxConns
+	return pgxpool.NewWithConfig(ctx, cfg)
 }
