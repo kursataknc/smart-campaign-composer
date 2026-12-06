@@ -6,6 +6,8 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
+
+	"smartcampaign/internal/queue"
 )
 
 // FailedOptions page the failed messages of a campaign. After is the id of the
@@ -41,7 +43,7 @@ type FailedPage struct {
 const historySQL = `LEFT JOIN LATERAL (
 	SELECT (array_agg(a.outcome ORDER BY a.id DESC))[1] AS outcome,
 	       (array_agg(a.http_status ORDER BY a.id DESC))[1] AS http_status,
-	       coalesce(bool_or(a.outcome IN ('ambiguous', 'timeout_ambiguous', 'transport_ambiguous', 'lease_expired')), false) AS ambiguous
+	       coalesce(bool_or(a.outcome IN (` + queue.AmbiguousOutcomesSQL + `)), false) AS ambiguous
 	FROM message_attempts a WHERE a.message_id = m.id) h ON true`
 
 const failedTotalsSQL = `SELECT count(m.id), count(m.id) FILTER (WHERE h.ambiguous)

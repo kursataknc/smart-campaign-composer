@@ -165,3 +165,17 @@ func TestMetrics_DatabaseDownIs503(t *testing.T) {
 		t.Errorf("status = %d, want 503 (a half-empty scrape would look like zero traffic)", rec.Code)
 	}
 }
+
+// The gauge shares the Progress rule: a skipped message with an ambiguous
+// attempt in its history may have been delivered, so its campaign is not
+// "all skipped".
+func TestMetrics_AllSkippedIgnoresCampaignsWithAmbiguousHistory(t *testing.T) {
+	pool := testdb.New(t)
+	seed(t, pool)
+	exec(t, pool, `INSERT INTO message_attempts (message_id, attempt_no, outcome, at)
+		SELECT id, 1, 'timeout_ambiguous', $1 FROM messages WHERE status = 'skipped'`, now)
+	out := scrape(t, New(pool, clock.NewFake(now), nil))
+	if !strings.Contains(out, "composer_campaigns_all_skipped 1\n") { // only C (no rows, 2 over limit) is left
+		t.Errorf("want composer_campaigns_all_skipped 1 in:\n%s", out)
+	}
+}

@@ -6,6 +6,8 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
+
+	"smartcampaign/internal/queue"
 )
 
 // WarningAllSkipped is reported when a campaign reached recipients on paper but
@@ -82,7 +84,17 @@ func (s *Service) Progress(ctx context.Context, id string) (Progress, error) {
 	}
 	p.Total = p.SMS.total() + p.Email.total()
 	if p.Status != StatusDraft && allSkipped(p, skipped) {
-		p.Warnings = []string{WarningAllSkipped}
+		// A skipped message may have been delivered by an earlier ambiguous
+		// attempt (consent withdrawn before a resend): then "nothing was
+		// delivered" is not known to be true.
+		var maybe bool
+		if err := s.d.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM message_attempts a JOIN messages m ON m.id = a.message_id
+			WHERE m.campaign_id = $1::uuid AND a.outcome IN (`+queue.AmbiguousOutcomesSQL+`))`, id).Scan(&maybe); err != nil {
+			return Progress{}, fmt.Errorf("campaign: progress: %w", err)
+		}
+		if !maybe {
+			p.Warnings = []string{WarningAllSkipped}
+		}
 	}
 	return p, nil
 }

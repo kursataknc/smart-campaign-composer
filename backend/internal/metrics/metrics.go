@@ -18,6 +18,7 @@ import (
 	"smartcampaign/internal/clock"
 	"smartcampaign/internal/dispatch"
 	"smartcampaign/internal/provider"
+	"smartcampaign/internal/queue"
 )
 
 var (
@@ -94,7 +95,9 @@ func render(ctx context.Context, b *strings.Builder, pool *pgxpool.Pool, now tim
 	var allSkipped int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM campaigns c WHERE c.status <> 'draft' AND (
 			(EXISTS (SELECT 1 FROM messages m WHERE m.campaign_id = c.id)
-			 AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.campaign_id = c.id AND m.status <> 'skipped'))
+			 AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.campaign_id = c.id AND m.status <> 'skipped')
+			 AND NOT EXISTS (SELECT 1 FROM message_attempts a JOIN messages m ON m.id = a.message_id
+			                 WHERE m.campaign_id = c.id AND a.outcome IN (`+queue.AmbiguousOutcomesSQL+`)))
 			OR (NOT EXISTS (SELECT 1 FROM messages m WHERE m.campaign_id = c.id) AND c.skipped_over_limit > 0))`).Scan(&allSkipped); err != nil {
 		return err
 	}

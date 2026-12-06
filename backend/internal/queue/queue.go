@@ -25,6 +25,12 @@ const (
 	StatusSkipped = "skipped"
 )
 
+// AmbiguousOutcomesSQL is the list of message_attempts.outcome values that do
+// not rule out delivery (ADR-0007 D6), as a SQL list for an IN (...) clause.
+// The failed view, the delivery warnings and the metrics all use it, so they
+// cannot disagree about what "may have been delivered" means.
+const AmbiguousOutcomesSQL = `'ambiguous', 'timeout_ambiguous', 'transport_ambiguous', 'lease_expired'`
+
 // Queue is safe for concurrent use.
 type Queue struct {
 	pool *pgxpool.Pool
