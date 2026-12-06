@@ -37,6 +37,7 @@ type contentDTO struct {
 
 type approvalDTO struct {
 	ApprovedAt       time.Time   `json:"approved_at"`
+	SendAt           *time.Time  `json:"send_at"` // UTC; null: sent at approval
 	Audience         audienceDTO `json:"audience"`
 	Queued           audienceDTO `json:"queued"`
 	SkippedOverLimit int         `json:"skipped_over_limit"`
@@ -52,6 +53,18 @@ type campaignDTO struct {
 	Segment   *segmentDTO  `json:"segment"`
 	Content   *contentDTO  `json:"content"`
 	Approval  *approvalDTO `json:"approval"`
+	// CancelledAt is set once the campaign was cancelled before sending started.
+	CancelledAt *time.Time `json:"cancelled_at"`
+}
+
+// utc: every time the API returns is UTC, whatever zone the database driver
+// (or the server's host) reads it in.
+func utc(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+	u := t.UTC()
+	return &u
 }
 
 func nonNil(s []string) []string {
@@ -70,7 +83,7 @@ func toContentDTO(v campaign.ContentView) contentDTO {
 }
 
 func toDTO(c campaign.Campaign) campaignDTO {
-	d := campaignDTO{ID: c.ID, Brief: c.Brief, Status: string(c.Status), Model: c.Model, CreatedAt: c.CreatedAt}
+	d := campaignDTO{ID: c.ID, Brief: c.Brief, Status: string(c.Status), Model: c.Model, CreatedAt: c.CreatedAt.UTC(), CancelledAt: utc(c.CancelledAt)}
 	if c.Segment != nil {
 		d.Segment = &segmentDTO{RuleJSON: rawJSON(c.Segment.Rule), Audience: audience(c.Segment.Shown), Warnings: nonNil(c.Segment.Warnings)}
 	}
@@ -79,7 +92,7 @@ func toDTO(c campaign.Campaign) campaignDTO {
 		d.Content = &v
 	}
 	if c.Approval != nil {
-		d.Approval = &approvalDTO{c.Approval.ApprovedAt, audience(c.Approval.Approved), audience(c.Approval.Queued), c.Approval.SkippedOverLimit, nonNil(c.Approval.Warnings)}
+		d.Approval = &approvalDTO{c.Approval.ApprovedAt.UTC(), utc(c.Approval.SendAt), audience(c.Approval.Approved), audience(c.Approval.Queued), c.Approval.SkippedOverLimit, nonNil(c.Approval.Warnings)}
 	}
 	return d
 }
@@ -130,14 +143,41 @@ func (s *Server) editContent(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) approve(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Revision           int  `json:"revision"`
-		AllowEmptyAudience bool `json:"allow_empty_audience"`
+		Revision           int     `json:"revision"`
+		AllowEmptyAudience bool    `json:"allow_empty_audience"`
+		SendAt             *string `json:"send_at"` // RFC 3339 with an offset; absent or null: now
 	}
 	if status, code := decodeJSON(w, r, &in, true); code != "" {
 		writeCode(w, status, code, "")
 		return
 	}
-	c, err := s.svc.Approve(r.Context(), r.PathValue("id"), campaign.ApproveOptions{Revision: in.Revision, AllowEmptyAudience: in.AllowEmptyAudience})
+	opts := campaign.ApproveOptions{Revision: in.Revision, AllowEmptyAudience: in.AllowEmptyAudience}
+	if in.SendAt != nil {
+		at, err := time.Parse(time.RFC3339Nano, *in.SendAt) // refuses a value without an offset
+		if err != nil {
+			writeCode(w, http.StatusBadRequest, "send_at_invalid", "")
+			return
+		}
+		opts.SendAt = &at
+	}
+	c, err := s.svc.Approve(r.Context(), r.PathValue("id"), opts)
+	if err != nil {
+		s.fail(w, r, err, "")
+		return
+	}
+	writeJSON(w, http.StatusOK, toDTO(c))
+}
+
+// cancel stops an approved campaign before its first message is claimed. Like
+// retry-failed it needs a JSON body ({}), so a cross-origin page cannot trigger
+// it without a CORS preflight. Repeating it returns the cancelled campaign.
+func (s *Server) cancel(w http.ResponseWriter, r *http.Request) {
+	var in struct{}
+	if status, code := decodeJSON(w, r, &in, false); code != "" {
+		writeCode(w, status, code, "")
+		return
+	}
+	c, err := s.svc.Cancel(r.Context(), r.PathValue("id"))
 	if err != nil {
 		s.fail(w, r, err, "")
 		return

@@ -55,6 +55,7 @@ func New(svc *campaign.Service, ping func(context.Context) error, log *slog.Logg
 	mux.HandleFunc("PUT /campaigns/{id}/content", s.editContent)
 	mux.HandleFunc("POST /campaigns/{id}/content/stream", s.streamContent)
 	mux.HandleFunc("POST /campaigns/{id}/approve", s.approve)
+	mux.HandleFunc("POST /campaigns/{id}/cancel", s.cancel)
 	mux.HandleFunc("GET /campaigns/{id}/events", s.events)
 	mux.HandleFunc("GET /campaigns/{id}/messages/failed", s.failedMessages)
 	mux.HandleFunc("POST /campaigns/{id}/retry-failed", s.retryFailed)
