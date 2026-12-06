@@ -62,6 +62,8 @@ type Campaign struct {
 	Segment   *SegmentInfo
 	Content   *ContentView
 	Approval  *ApprovalInfo
+	// CancelledAt is set when the campaign was cancelled before sending started.
+	CancelledAt *time.Time
 }
 
 // SegmentInfo is the stored rule and the audience shown to the marketer.
@@ -81,7 +83,10 @@ type ContentView struct {
 
 // ApprovalInfo is what approval did.
 type ApprovalInfo struct {
-	ApprovedAt       time.Time
+	ApprovedAt time.Time
+	// SendAt is the time the marketer chose, in UTC; nil when the campaign was
+	// approved to send at once.
+	SendAt           *time.Time
 	Approved, Queued Counts
 	SkippedOverLimit int
 	Warnings         []string
@@ -174,15 +179,15 @@ func (s *Service) Get(ctx context.Context, id string) (Campaign, error) {
 		status                         string
 		rule                           *string
 		shownSize, shownSMS, shownMail *int
-		approvedAt                     *time.Time
+		approvedAt, sendAt             *time.Time
 		approvedSMS, approvedMail      *int
 		size, skipped                  int
 	)
 	err := s.d.Pool.QueryRow(ctx, `SELECT id::text, brief, status::text, coalesce(llm_model,''), created_at, segment_rule::text,
-		shown_size, shown_sms, shown_email, approved_at, approved_sms, approved_email, coalesce(segment_size, 0), skipped_over_limit
+		shown_size, shown_sms, shown_email, approved_at, approved_sms, approved_email, coalesce(segment_size, 0), skipped_over_limit, send_at, cancelled_at
 		FROM campaigns WHERE id = $1::uuid`, id).
 		Scan(&c.ID, &c.Brief, &status, &c.Model, &c.CreatedAt, &rule, &shownSize, &shownSMS, &shownMail,
-			&approvedAt, &approvedSMS, &approvedMail, &size, &skipped)
+			&approvedAt, &approvedSMS, &approvedMail, &size, &skipped, &sendAt, &c.CancelledAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Campaign{}, ErrNotFound
 	}
@@ -207,7 +212,11 @@ func (s *Service) Get(ctx context.Context, id string) (Campaign, error) {
 		return Campaign{}, err
 	}
 	if approvedAt != nil && approvedSMS != nil && approvedMail != nil {
-		a := &ApprovalInfo{ApprovedAt: *approvedAt, Approved: Counts{SMS: *approvedSMS, Email: *approvedMail, Total: size}, SkippedOverLimit: skipped}
+		if sendAt != nil {
+			u := sendAt.UTC()
+			sendAt = &u
+		}
+		a := &ApprovalInfo{ApprovedAt: *approvedAt, SendAt: sendAt, Approved: Counts{SMS: *approvedSMS, Email: *approvedMail, Total: size}, SkippedOverLimit: skipped}
 		rows, err := s.d.Pool.Query(ctx, `SELECT channel::text, count(*) FROM messages WHERE campaign_id = $1::uuid GROUP BY channel`, id)
 		if err != nil {
 			return Campaign{}, fmt.Errorf("campaign: count messages: %w", err)

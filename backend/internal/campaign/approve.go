@@ -23,6 +23,11 @@ type ApproveOptions struct {
 	Revision int
 	// AllowEmptyAudience lets a campaign be approved when nobody is reachable.
 	AllowEmptyAudience bool
+	// SendAt is when the messages become due; nil means now. It is checked
+	// against the clock (ValidateSendAt) only by the approval that makes the
+	// campaign approved. A retry of that approval is a replay: it returns the
+	// stored campaign and its stored send time, whatever it names.
+	SendAt *time.Time
 }
 
 // IdempotencyKey is the key the dispatcher sends to the provider for one
@@ -60,6 +65,16 @@ func (s *Service) Approve(ctx context.Context, id string, o ApproveOptions) (Cam
 		return s.Get(ctx, id) // idempotent: report what the first approval did
 	default:
 		return Campaign{}, fmt.Errorf("%w: status is %s", ErrInvalidState, h.Status)
+	}
+	now := s.d.Clock.Now()
+	due := now
+	var sendAt *time.Time
+	if o.SendAt != nil {
+		at, err := ValidateSendAt(now, *o.SendAt)
+		if err != nil {
+			return Campaign{}, err
+		}
+		due, sendAt = at, &at
 	}
 	if h.Rule == nil {
 		return Campaign{}, ErrNoSegment
@@ -102,7 +117,7 @@ func (s *Service) Approve(ctx context.Context, id string, o ApproveOptions) (Cam
 		ch segment.Channel
 		rs []recipient
 	}{{segment.ChannelSMS, smsRs}, {segment.ChannelEmail, emailRs}} {
-		_, sk, err := enqueue(ctx, tx, id, c.ch, validated, c.rs, s.d.Clock.Now())
+		_, sk, err := enqueue(ctx, tx, id, c.ch, validated, c.rs, due)
 		if err != nil {
 			return Campaign{}, err
 		}
@@ -117,9 +132,9 @@ func (s *Service) Approve(ctx context.Context, id string, o ApproveOptions) (Cam
 		return Campaign{}, fmt.Errorf("campaign: encode approved rule: %w", err)
 	}
 	tag, err := tx.Exec(ctx, `UPDATE campaigns SET status = 'approved', approved_at = $2, segment_rule = $3::jsonb,
-		segment_size = $4, approved_sms = $5, approved_email = $6, skipped_over_limit = $7
+		segment_size = $4, approved_sms = $5, approved_email = $6, skipped_over_limit = $7, send_at = $8
 		WHERE id = $1::uuid AND status = 'draft'`,
-		id, s.d.Clock.Now(), string(rule), approved.Total, approved.SMS, approved.Email, skipped)
+		id, now, string(rule), approved.Total, approved.SMS, approved.Email, skipped, sendAt)
 	if err != nil {
 		return Campaign{}, fmt.Errorf("campaign: mark approved: %w", err)
 	}
@@ -142,11 +157,11 @@ func ids(rs []recipient) []int64 {
 
 // enqueue renders v for every recipient and inserts the rows in one statement.
 // ON CONFLICT DO NOTHING on UNIQUE(campaign_id, user_id, channel) makes a
-// second run a no-op: queued counts only the rows actually inserted. A
+// second run a no-op: every row is due at the given time (now, or the send time): queued counts only the rows actually inserted. A
 // recipient whose copy is over a limit after rendering (content.ErrOverLimit)
 // is skipped and counted, never cut; Render is all-or-nothing per recipient,
 // so such a recipient is skipped on every channel (documented in ADR-0006).
-func enqueue(ctx context.Context, tx pgx.Tx, campaignID string, ch segment.Channel, v content.Validated, rs []recipient, now time.Time) (queued, skipped int, err error) {
+func enqueue(ctx context.Context, tx pgx.Tx, campaignID string, ch segment.Channel, v content.Validated, rs []recipient, due time.Time) (queued, skipped int, err error) {
 	var (
 		userIDs  []int64
 		subjects []*string
@@ -179,7 +194,7 @@ func enqueue(ctx context.Context, tx pgx.Tx, campaignID string, ch segment.Chann
 	tag, err := tx.Exec(ctx, `INSERT INTO messages (campaign_id, user_id, channel, rendered_subject, rendered_body, idempotency_key, next_attempt_at)
 		SELECT $1::uuid, t.user_id, $2::channel, t.subject, t.body, t.key, $7::timestamptz
 		FROM unnest($3::bigint[], $4::text[], $5::text[], $6::text[]) AS t(user_id, subject, body, key)
-		ON CONFLICT DO NOTHING`, campaignID, string(ch), userIDs, subjects, bodies, keys, now)
+		ON CONFLICT DO NOTHING`, campaignID, string(ch), userIDs, subjects, bodies, keys, due)
 	if err != nil {
 		return 0, 0, fmt.Errorf("campaign: enqueue %s: %w", ch, err)
 	}
