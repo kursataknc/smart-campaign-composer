@@ -168,7 +168,7 @@ A brief can carry a prompt injection, and a model can be wrong. Nothing it retur
 4. **The browser treats it as text.** No `v-html`, a strict CSP, previews cannot be approved.
 5. **Every call is audited** in `llm_calls`; a call that cannot be recorded fails. The API key is never logged.
 
-Characters are Unicode code points (`İ` is 1, a decomposed `ş` is 2), the same in Go and in the browser through one shared fixture. They are not GSM-7/UCS-2 SMS segments. The browser counter counts `{{first_name}}` as the longest first name the revision was validated with (a number, never a name; at least 10). A text that does not fit that gets a warning; Save closes only when it is over even at 10, and the server has the last word.
+Characters are Unicode code points (`İ` is 1, a decomposed `ş` is 2), the same in Go and in the browser through one shared fixture. They are not SMS segments: under the SMS field the browser also shows an estimate of the encoding and the number of messages (GSM-7 160/153, UCS-2 70/67), for information only ([ADR-0010](docs/adr/0010-sms-segment-counter.md)). Letters such as `ş`, `ğ` and `ç` force UCS-2: the demo SMS is 89 units even with the shortest name length, so 2 messages although it is well under 160. The browser counter counts `{{first_name}}` as the longest first name the revision was validated with (a number, never a name; at least 10). A text that does not fit that gets a warning; Save closes only when it is over even at 10, and the server has the last word.
 
 ### What the real model did
 
@@ -264,7 +264,7 @@ Chosen scope, not accidents. Each ADR has its full list.
 
 **Product**
 - "Added to cart and did not buy" means: a cart event in the window and no order in the window, not "no order after that event" ([ADR-0004](docs/adr/0004-segment-dsl-and-compiler.md)). Product views cannot be targeted; such a brief is declined by the model, which is a prompt rule, not a guarantee.
-- Lengths are code points, not SMS segments.
+- Lengths are code points. The SMS segment figure is an estimate that limits nothing: operators can count differently, national language tables are not counted, and the sources disagree about `Ç`/`ç` ([ADR-0010](docs/adr/0010-sms-segment-counter.md)).
 - The counter's name length is the one stored with the revision. If the audience changed since, it can miss a refusal or warn needlessly ([ADR-0008](docs/adr/0008-frontend-proxy-and-flow.md)).
 - Nothing stops two campaigns from sending the same person the same text.
 - No campaign list: only the last campaign id is remembered in the browser. A refresh during streaming loses the stream.
@@ -275,10 +275,9 @@ Chosen scope, not accidents. Each ADR has its full list.
 
 1. Authentication and a limit on model-calling requests, before anything is exposed.
 2. A shared rate budget (Postgres or Redis) so more than one dispatcher can run.
-3. A GSM-7/UCS-2 segment counter, since Turkish letters change SMS cost.
-4. A larger evaluation set written by someone other than the prompt's author, with content quality graded.
-5. A campaign list, a view of failed messages with manual retry, and scheduled sending.
-6. Browser end-to-end tests.
+3. A larger evaluation set written by someone other than the prompt's author, with content quality graded.
+4. A campaign list, a view of failed messages with manual retry, and scheduled sending.
+5. Browser end-to-end tests.
 
 ## Verified from a clean clone
 
