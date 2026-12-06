@@ -55,6 +55,7 @@ func New(svc *campaign.Service, ping func(context.Context) error, log *slog.Logg
 	mux.HandleFunc("POST /campaigns/{id}/content/stream", s.streamContent)
 	mux.HandleFunc("POST /campaigns/{id}/approve", s.approve)
 	mux.HandleFunc("GET /campaigns/{id}/events", s.events)
+	mux.HandleFunc("POST /campaigns/{id}/retry-failed", s.retryFailed)
 	if s.metrics != nil {
 		mux.Handle("GET /metrics", s.metrics)
 	}
