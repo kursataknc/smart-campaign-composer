@@ -10,5 +10,5 @@ const say = (s: SmsSize) => `${s.encoding}, ${s.segments} ${s.segments === 1 ? '
 </script>
 
 <template>
-  <p class="muted" data-test="sms-segments">Estimate: {{ say(estimate.plain) }}.<template v-if="estimate.wide"> {{ say(estimate.wide) }} if the name has a letter outside GSM-7 (such as ş or ğ).</template></p>
+  <p class="muted" data-test="sms-segments">Estimate: {{ say(estimate.plain) }}.<template v-if="estimate.wide">{{ ' ' }}{{ say(estimate.wide) }} if the name has a letter outside GSM-7 (such as ş or ğ).</template></p>
 </template>
