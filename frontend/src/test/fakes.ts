@@ -55,6 +55,7 @@ export function fakeClient(over: Partial<Client> = {}): FakeClient {
     cancel: vi.fn(async () => makeCampaign({ status: 'cancelled' })),
     streamContent: vi.fn(() => scripted([])),
     listCampaigns: vi.fn(async () => ({ campaigns: [], next_before: null })),
+    repeats: vi.fn(async () => ({ revision: 1, sms: 0, email: 0, total: 0 })),
     failedMessages: vi.fn(async () => ({ total: 0, ambiguous: 0, retry_round: 0, max_retry_rounds: 3, messages: [], next_after: null })),
     retryFailed: vi.fn(async () => ({ requeued: 0, campaign: makeCampaign({ status: 'completed' }) })),
   }
