@@ -27,9 +27,9 @@ const status = computed(() => snap.value?.status ?? campaign.value?.status ?? 'a
 const statusText = computed(() => statusLabels[status.value])
 
 const statusLine = ref<HTMLElement | null>(null)
-async function resend(): Promise<void> {
+async function resend(o: { round: number; confirmAmbiguous: boolean }): Promise<void> {
   const id = campaign.value?.id
-  if (!id || !(await campaignStore.resendFailed())) return
+  if (!id || !(await campaignStore.resendFailed(o))) return
   live.restart(id)
   await nextTick()
   statusLine.value?.focus() // the button is gone: keep the keyboard user here

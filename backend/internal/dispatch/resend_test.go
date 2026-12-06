@@ -15,7 +15,8 @@ import (
 )
 
 // resend completes the campaign, then retries its failed messages through the
-// domain service, as the API does.
+// domain service, as the API does, as a sender who confirmed the ambiguity
+// warning.
 func (e *env) resend(t *testing.T, id string) {
 	t.Helper()
 	ctx := context.Background()
@@ -23,7 +24,7 @@ func (e *env) resend(t *testing.T, id string) {
 		t.Fatal(err)
 	}
 	svc := campaign.NewService(campaign.Deps{Pool: e.pool, Clock: e.clk})
-	if n, _, err := svc.RetryFailed(ctx, id); err != nil || n != 1 {
+	if n, _, err := svc.RetryFailed(ctx, id, campaign.RetryOptions{ConfirmAmbiguous: true}); err != nil || n != 1 {
 		t.Fatalf("retry: n=%d err=%v", n, err)
 	}
 }

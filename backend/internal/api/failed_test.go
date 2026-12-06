@@ -21,7 +21,7 @@ func TestFailedMessagesEndpoint(t *testing.T) {
 	path := "/campaigns/" + id + "/messages/failed"
 	r := f.do(t, "GET", path+"?limit=1", "", "")
 	items, _ := get(r.JSON, "messages").([]any)
-	if r.Status != 200 || get(r.JSON, "total") != 2.0 || get(r.JSON, "ambiguous") != 0.0 || len(items) != 1 || get(r.JSON, "next_after") == nil {
+	if r.Status != 200 || get(r.JSON, "total") != 2.0 || get(r.JSON, "ambiguous") != 0.0 || get(r.JSON, "retry_round") != 0.0 || get(r.JSON, "max_retry_rounds") != 3.0 || len(items) != 1 || get(r.JSON, "next_after") == nil {
 		t.Fatalf("%d %s", r.Status, r.Raw)
 	}
 	m := items[0].(map[string]any)
@@ -89,7 +89,7 @@ func TestFailed_ProviderEchoingContactDataStaysPrivate(t *testing.T) {
 			t.Fatalf("%d %s", r.Status, r.Raw)
 		}
 		all := r.Raw + f.do(t, "GET", "/campaigns", "", "").Raw + f.do(t, "GET", "/campaigns/"+id, "", "").Raw +
-			f.postJSON(t, "/campaigns/"+id+"/retry-failed", `{}`).Raw
+			f.postJSON(t, "/campaigns/"+id+"/retry-failed", `{"round":0}`).Raw
 		for _, secret := range append(contacts, "rejected") {
 			if strings.Contains(all, secret) {
 				t.Errorf("%d: a response carries %q: %s", status, secret, all)

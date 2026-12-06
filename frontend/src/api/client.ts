@@ -1,6 +1,6 @@
 import { ApiError, errorFromResponse, networkError } from './errors'
 import { postEventStream } from '../sse/stream'
-import type { Campaign, CampaignPage, Content, ContentFields, FailedPage, ResendResult, StreamEvent } from './types'
+import type { Campaign, CampaignPage, Content, ContentFields, FailedPage, ResendRequest, ResendResult, StreamEvent } from './types'
 
 export interface ClientConfig {
   base?: string
@@ -95,7 +95,7 @@ export function createClient(cfg: ClientConfig = {}) {
     listCampaigns: (before?: string) => call<CampaignPage>('GET', before ? `/campaigns?before=${encodeURIComponent(before)}` : '/campaigns'),
     failedMessages: (id: string, after?: number) => call<FailedPage>('GET', `/campaigns/${encodeURIComponent(id)}/messages/failed${after ? `?after=${after}` : ''}`),
     // The empty object is deliberate: the server requires a JSON body.
-    retryFailed: (id: string) => call<ResendResult>('POST', `/campaigns/${encodeURIComponent(id)}/retry-failed`, {}),
+    retryFailed: (id: string, r: ResendRequest) => call<ResendResult>('POST', `/campaigns/${encodeURIComponent(id)}/retry-failed`, { round: r.round, confirm_ambiguous: r.confirm_ambiguous }),
 
     // streamContent yields typed events. A malformed event ends the stream with
     // a single client-side `error` so a half-understood stream is never trusted.

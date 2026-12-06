@@ -19,7 +19,7 @@ const campaign = (status: 'completed' | 'sending' = 'completed', id?: string) =>
     approval: { approved_at: '2026-12-02T10:00:00Z', audience: { sms: 3, email: 0, total: 3 }, queued: { sms: 3, email: 0, total: 3 }, skipped_over_limit: 0, warnings: [] },
   })
 const row = (over: Partial<FailedMessage> = {}): FailedMessage => ({ id: 1, user_id: 42, channel: 'sms', tries: 5, outcome: 'permanent', http_status: 422, ambiguous: false, ...over })
-const page = (messages: FailedMessage[], over = {}) => ({ total: messages.length, ambiguous: messages.filter((m) => m.ambiguous).length, messages, next_after: null, ...over })
+const page = (messages: FailedMessage[], over = {}) => ({ total: messages.length, ambiguous: messages.filter((m) => m.ambiguous).length, retry_round: 0, max_retry_rounds: 3, messages, next_after: null, ...over })
 
 async function setup(over: Parameters<typeof fakeClient>[0] = {}) {
   FakeEventSource.reset()
@@ -111,7 +111,7 @@ describe('resend', () => {
     expect(src.closed).toBe(true)
     await w.get('[data-test=resend]').trigger('click')
     await flushPromises()
-    expect(client.retryFailed).toHaveBeenCalledWith(campaign().id)
+    expect(client.retryFailed).toHaveBeenCalledWith(campaign().id, { round: 0, confirm_ambiguous: false })
     expect(FakeEventSource.instances).toHaveLength(2)
     const next = FakeEventSource.instances[1]!
     expect(next.url).toBe(src.url)
@@ -144,7 +144,7 @@ describe('resend', () => {
   it('guards a second call in the store itself', async () => {
     const { w, client } = await setup()
     const store = useCampaignStore()
-    await Promise.all([store.resendFailed(), store.resendFailed()])
+    await Promise.all([store.resendFailed({ round: 0, confirmAmbiguous: false }), store.resendFailed({ round: 0, confirmAmbiguous: false })])
     expect(client.retryFailed).toHaveBeenCalledTimes(1)
     w.unmount()
   })
@@ -177,12 +177,96 @@ describe('resend', () => {
     const getCampaign = vi.fn(async (id: string) => campaign('completed', id))
     const { w } = await setup({ retryFailed: retryFailed as never, getCampaign: getCampaign as never })
     const store = useCampaignStore()
-    const answer = store.resendFailed()
+    const answer = store.resendFailed({ round: 0, confirmAmbiguous: false })
     await store.restore(other)
     release({ requeued: 2, campaign: campaign('sending') })
     expect(await answer).toBe(false)
     expect(store.campaign?.id).toBe(other)
     expect(store.resending).toBe(false)
+    w.unmount()
+  })
+})
+
+describe('the resend gate', () => {
+  const unsure = () => page([row({ ambiguous: true, outcome: 'timeout_ambiguous' }), row({ id: 2, user_id: 43 })])
+
+  it('says plainly that a provider that forgot the key may deliver twice', async () => {
+    const { w } = await setup({ failedMessages: vi.fn(async () => unsure()) as never })
+    expect(w.get('[data-test=ambiguous]').text()).toMatch(/forgotten the key.*twice/s)
+    w.unmount()
+  })
+
+  it('needs the box ticked before it resends ambiguous messages, and sends the confirmation', async () => {
+    const { w, client } = await setup({ failedMessages: vi.fn(async () => unsure()) as never })
+    const button = w.get('[data-test=resend]')
+    expect(button.attributes('disabled')).toBeDefined()
+    await button.trigger('click')
+    expect(client.retryFailed).not.toHaveBeenCalled()
+    await expectNoA11yViolations(w.element)
+    await w.get('[data-test=confirm-ambiguous]').setValue(true)
+    expect(w.get('[data-test=resend]').attributes('disabled')).toBeUndefined()
+    await w.get('[data-test=resend]').trigger('click')
+    await flushPromises()
+    expect(client.retryFailed).toHaveBeenCalledWith(campaign().id, { round: 0, confirm_ambiguous: true })
+    w.unmount()
+  })
+
+  it('has no box and no extra step when nothing is ambiguous', async () => {
+    const { w } = await setup()
+    expect(w.find('[data-test=confirm-ambiguous]').exists()).toBe(false)
+    expect(w.get('[data-test=resend]').attributes('disabled')).toBeUndefined()
+    w.unmount()
+  })
+
+  it('names the round it saw', async () => {
+    const { w, client } = await setup({ failedMessages: vi.fn(async () => page([row()], { retry_round: 2 })) as never })
+    await w.get('[data-test=resend]').trigger('click')
+    await flushPromises()
+    expect(client.retryFailed).toHaveBeenCalledWith(campaign().id, { round: 2, confirm_ambiguous: false })
+    w.unmount()
+  })
+
+  it('closes the button when every round is used', async () => {
+    const { w, client } = await setup({ failedMessages: vi.fn(async () => page([row()], { retry_round: 3 })) as never })
+    expect(w.get('[data-test=rounds-used]').text()).toMatch(/all 3 resend rounds/)
+    expect(w.get('[data-test=resend]').attributes('disabled')).toBeDefined()
+    await w.get('[data-test=resend]').trigger('click')
+    expect(client.retryFailed).not.toHaveBeenCalled()
+    w.unmount()
+  })
+
+  it('shows how many rounds are left', async () => {
+    const { w } = await setup({ failedMessages: vi.fn(async () => page([row()], { retry_round: 1 })) as never })
+    expect(w.get('[data-test=rounds]').text()).toMatch(/round 2 of 3/i)
+    w.unmount()
+  })
+
+  it.each([
+    ['retry_round_stale', /another page|out of date|Reload/i],
+    ['retry_limit_reached', /all its resend rounds/i],
+    ['retry_confirmation_required', /confirm/i],
+  ])('shows %s, reads the list again and does not treat it as "resent elsewhere"', async (code, text) => {
+    const getCampaign = vi.fn(async () => campaign())
+    const failedMessages = vi.fn(async () => page([row()]))
+    const { w } = await setup({ getCampaign: getCampaign as never, failedMessages: failedMessages as never, retryFailed: vi.fn(async () => Promise.reject(new ApiError(409, code))) as never })
+    await w.get('[data-test=resend]').trigger('click')
+    await flushPromises()
+    expect(w.get('[data-test=resend-error]').text()).toMatch(text)
+    expect(failedMessages).toHaveBeenCalledTimes(2)
+    expect(getCampaign).toHaveBeenCalledTimes(1) // only the restore; invalid_state alone re-reads the campaign
+    expect(FakeEventSource.instances).toHaveLength(1)
+    w.unmount()
+  })
+
+  it('unticks the box when the list is read again', async () => {
+    let calls = 0
+    const failedMessages = vi.fn(async () => (calls++ === 0 ? unsure() : page([row({ ambiguous: true })], { retry_round: 1 })))
+    const { w } = await setup({ failedMessages: failedMessages as never, retryFailed: vi.fn(async () => Promise.reject(new ApiError(409, 'retry_round_stale'))) as never })
+    await w.get('[data-test=confirm-ambiguous]').setValue(true)
+    await w.get('[data-test=resend]').trigger('click')
+    await flushPromises()
+    expect((w.get('[data-test=confirm-ambiguous]').element as HTMLInputElement).checked).toBe(false)
+    expect(w.get('[data-test=resend]').attributes('disabled')).toBeDefined()
     w.unmount()
   })
 })

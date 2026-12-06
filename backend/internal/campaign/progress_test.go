@@ -98,3 +98,38 @@ func TestProgress_NoMessagesBecauseEveryoneWasOverLimit(t *testing.T) {
 		t.Fatalf("progress = %+v, %v", p, err)
 	}
 }
+
+// A message that was skipped (consent withdrawn before a resend) after an
+// attempt that may have delivered it is not proof that nothing was delivered.
+func TestProgress_SkippedAfterAmbiguousAttemptIsNotAllSkipped(t *testing.T) {
+	e, id := approved(t)
+	ctx := context.Background()
+	if _, err := e.pool.Exec(ctx, `UPDATE messages SET status='skipped' WHERE campaign_id=$1::uuid`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pool.Exec(ctx, `INSERT INTO message_attempts (message_id, attempt_no, outcome)
+		SELECT id, 1, 'timeout_ambiguous' FROM messages WHERE campaign_id=$1::uuid AND user_id=1 AND channel='sms'`, id); err != nil {
+		t.Fatal(err)
+	}
+	p, err := e.svc.Progress(ctx, id)
+	if err != nil || len(p.Warnings) != 0 {
+		t.Fatalf("warnings = %v, err = %v", p.Warnings, err)
+	}
+}
+
+// A clean attempt history does not hide the warning.
+func TestProgress_SkippedAfterCleanFailureIsStillAllSkipped(t *testing.T) {
+	e, id := approved(t)
+	ctx := context.Background()
+	if _, err := e.pool.Exec(ctx, `UPDATE messages SET status='skipped' WHERE campaign_id=$1::uuid`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pool.Exec(ctx, `INSERT INTO message_attempts (message_id, attempt_no, outcome)
+		SELECT id, 1, 'transient' FROM messages WHERE campaign_id=$1::uuid`, id); err != nil {
+		t.Fatal(err)
+	}
+	p, err := e.svc.Progress(ctx, id)
+	if err != nil || !reflect.DeepEqual(p.Warnings, []string{WarningAllSkipped}) {
+		t.Fatalf("warnings = %v, err = %v", p.Warnings, err)
+	}
+}

@@ -20,6 +20,9 @@ func TestProblem_Mapping(t *testing.T) {
 	}{
 		{campaign.ErrNotFound, 404, "not_found"},
 		{campaign.ErrInvalidState, 409, "invalid_state"},
+		{campaign.ErrRetryRoundStale, 409, "retry_round_stale"},
+		{campaign.ErrRetryLimit, 409, "retry_limit_reached"},
+		{campaign.ErrRetryConfirmation, 409, "retry_confirmation_required"},
 		{campaign.ErrNoSegment, 409, "segment_missing"},
 		{campaign.ErrNoContent, 409, "content_missing"},
 		{campaign.ErrEmptyAudience, 409, "empty_audience"},

@@ -28,6 +28,14 @@ var (
 	ErrRevisionRequired = errors.New("approval must name the content revision")
 	// ErrContentChanged: a newer revision exists than the one being approved.
 	ErrContentChanged = errors.New("the content changed since the revision being approved")
+	// ErrRetryRoundStale: the resend named another round than the campaign is
+	// in (an old tab, or another resend happened meanwhile).
+	ErrRetryRoundStale = errors.New("the resend round is not the campaign's current round")
+	// ErrRetryLimit: the campaign has used all its resend rounds.
+	ErrRetryLimit = errors.New("the campaign has no resend rounds left")
+	// ErrRetryConfirmation: some failed messages may have been delivered and the
+	// resend did not confirm that it knows.
+	ErrRetryConfirmation = errors.New("resending messages that may have been delivered needs confirmation")
 )
 
 // Deps are the service's collaborators. Model names the model for the

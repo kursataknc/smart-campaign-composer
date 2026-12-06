@@ -102,8 +102,18 @@ export interface FailedMessage {
 export interface FailedPage {
   total: number
   ambiguous: number
+  // The resend round as read now (a resend must name it) and the cap.
+  retry_round: number
+  max_retry_rounds: number
   messages: FailedMessage[]
   next_after: number | null
+}
+
+// What a resend sends: the round the page saw and whether the user confirmed
+// that messages which may already have been delivered are sent again.
+export interface ResendRequest {
+  round: number
+  confirm_ambiguous: boolean
 }
 
 export interface ResendResult {

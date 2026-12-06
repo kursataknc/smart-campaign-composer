@@ -44,7 +44,7 @@ func (e *env) state(t *testing.T, id string) string {
 func TestRetryFailed_RequeuesAndReopens(t *testing.T) {
 	e := newEnv(t)
 	id := campaignWithMessages(t, e, "completed", "failed", "sent", "failed", "skipped")
-	n, c, err := e.svc.RetryFailed(context.Background(), id)
+	n, c, err := e.svc.RetryFailed(context.Background(), id, RetryOptions{})
 	if err != nil || n != 2 || c.Status != StatusSending {
 		t.Fatalf("n=%d status=%s err=%v", n, c.Status, err)
 	}
@@ -56,7 +56,7 @@ func TestRetryFailed_RequeuesAndReopens(t *testing.T) {
 func TestRetryFailed_NothingFailedChangesNothing(t *testing.T) {
 	e := newEnv(t)
 	id := campaignWithMessages(t, e, "completed", "sent", "skipped")
-	n, c, err := e.svc.RetryFailed(context.Background(), id)
+	n, c, err := e.svc.RetryFailed(context.Background(), id, RetryOptions{})
 	if err != nil || n != 0 || c.Status != StatusCompleted {
 		t.Fatalf("n=%d status=%s err=%v", n, c.Status, err)
 	}
@@ -66,7 +66,7 @@ func TestRetryFailed_WrongStateIsRefused(t *testing.T) {
 	e := newEnv(t)
 	for _, status := range []string{"draft", "approved", "sending", "cancelled"} {
 		id := campaignWithMessages(t, e, status, "failed")
-		if _, _, err := e.svc.RetryFailed(context.Background(), id); !errors.Is(err, ErrInvalidState) {
+		if _, _, err := e.svc.RetryFailed(context.Background(), id, RetryOptions{}); !errors.Is(err, ErrInvalidState) {
 			t.Errorf("%s: err = %v, want ErrInvalidState", status, err)
 		}
 		if got := e.state(t, id); got != status+" failed:0" {
@@ -78,7 +78,7 @@ func TestRetryFailed_WrongStateIsRefused(t *testing.T) {
 func TestRetryFailed_NotFound(t *testing.T) {
 	e := newEnv(t)
 	for _, id := range []string{"nope", "00000000-0000-0000-0000-000000000000"} {
-		if _, _, err := e.svc.RetryFailed(context.Background(), id); !errors.Is(err, ErrNotFound) {
+		if _, _, err := e.svc.RetryFailed(context.Background(), id, RetryOptions{}); !errors.Is(err, ErrNotFound) {
 			t.Errorf("%s: %v", id, err)
 		}
 	}
@@ -96,7 +96,7 @@ func TestRetryFailed_ConcurrentDouble(t *testing.T) {
 	for i := 0; i < 2; i++ {
 		go func() {
 			<-start
-			n, _, err := e.svc.RetryFailed(context.Background(), id)
+			n, _, err := e.svc.RetryFailed(context.Background(), id, RetryOptions{})
 			results <- result{n, err}
 		}()
 	}
@@ -136,7 +136,7 @@ func TestRetryFailed_WaitsForTheCampaignLock(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() {
-		_, _, err := e.svc.RetryFailed(ctx, id)
+		_, _, err := e.svc.RetryFailed(ctx, id, RetryOptions{})
 		done <- err
 	}()
 	select {
@@ -174,7 +174,7 @@ func TestRetryFailed_SweepRunningAlongsideNeverCompletesOverQueuedRows(t *testin
 				}
 			}
 		}()
-		if _, _, err := e.svc.RetryFailed(ctx, id); err != nil {
+		if _, _, err := e.svc.RetryFailed(ctx, id, RetryOptions{}); err != nil {
 			t.Fatal(err)
 		}
 		close(stop)

@@ -35,11 +35,13 @@ func (s *Server) failedMessages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := struct {
-		Total     int                `json:"total"`
-		Ambiguous int                `json:"ambiguous"`
-		Messages  []failedMessageDTO `json:"messages"`
-		NextAfter *int64             `json:"next_after"`
-	}{Total: p.Total, Ambiguous: p.Ambiguous, Messages: make([]failedMessageDTO, 0, len(p.Messages))}
+		Total          int                `json:"total"`
+		Ambiguous      int                `json:"ambiguous"`
+		RetryRound     int                `json:"retry_round"`
+		MaxRetryRounds int                `json:"max_retry_rounds"`
+		Messages       []failedMessageDTO `json:"messages"`
+		NextAfter      *int64             `json:"next_after"`
+	}{Total: p.Total, Ambiguous: p.Ambiguous, RetryRound: p.RetryRound, MaxRetryRounds: p.MaxRetryRounds, Messages: make([]failedMessageDTO, 0, len(p.Messages))}
 	for _, m := range p.Messages {
 		d := failedMessageDTO{ID: m.ID, UserID: m.UserID, Channel: m.Channel, Tries: m.Tries, Outcome: m.Outcome, Ambiguous: m.Ambiguous}
 		if m.HTTPStatus != 0 {

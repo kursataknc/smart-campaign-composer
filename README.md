@@ -72,7 +72,7 @@ Earlier campaigns and failures:
 ```sh
 curl -s 'localhost:8080/campaigns?limit=5'                       # newest first; next page: &before=<next_before>
 curl -s  localhost:8080/campaigns/$ID/messages/failed            # reason codes, no phone or email
-curl -s -XPOST localhost:8080/campaigns/$ID/retry-failed -H 'Content-Type: application/json' -d '{}'
+curl -s -XPOST localhost:8080/campaigns/$ID/retry-failed -H 'Content-Type: application/json' -d '{"round":0}'   # round: retry_round of the failed view; add "confirm_ambiguous":true when `ambiguous` > 0
 ```
 
 Errors look like `{"error":{"code","message"}}`. While the campaign is a draft, approving a revision that is no longer current answers `409 content_changed`. Once approved, approving again returns the stored result, whatever revision is named; an empty audience answers `409 empty_audience` unless the body adds `"allow_empty_audience":true`.
@@ -160,14 +160,14 @@ Queue behaviour is tested against real Postgres, never a mock.
 | Shutdown does not strand messages | stop claiming, finish in-flight sends | `TestRun_ShutdownStopsClaimingAndWaitsForInflightSends`, `TestDispatch_CancelBetweenClaimAndConsentReleasesTheMessage` |
 | At most 100 messages per second per channel | burst-1 token bucket taken right before the send, plus a cap on actual send times per 1.02 s | `TestRate_FakeClockCeilingPerChannel`, `TestLimiter_LateWakersDoNotExceedTheCeiling`, `TestRate_RealTimeCeiling` |
 | Nobody is contacted without consent | the compiler wraps every rule in the consent filter; consent is checked again at send time | `TestCompile_consentWrapsWholeTree`, `TestRevokedNeverSelected`, `TestApprove_ConsentRevokedAfterPreview`, `TestDispatch_ConsentRevokedAfterApprovalIsSkipped` |
-| A manual resend never sends twice (while the provider remembers the key) | same idempotency key, campaign row lock, only `failed` rows, `attempts` stays the fence | `TestRetryFailed_ConcurrentDouble`, `TestResend_AmbiguousSendIsReplayedNotRepeated`, `TestRecord_ClaimFromBeforeARequeueIsDropped`, `TestResend_ConsentRevokedAfterFailureIsSkipped` |
+| A manual resend never sends twice (while the provider remembers the key); one that may deliver twice needs a confirmation, and rounds are capped | same idempotency key, campaign row lock, only `failed` rows, `attempts` stays the fence; round, limit and confirmation checked on the server | `TestRetryFailed_ConcurrentDouble`, `TestRetryFailed_ConcurrentSameRoundCountsOnce`, `TestRetryFailed_AmbiguousWithoutConfirmationIsRefusedAndQueuesNothing`, `TestRetryFailed_RoundLimit`, `TestRetryFailed_StaleRound`, `TestResend_ForgetfulProviderDeliversTwiceOnlyAfterConfirmation`, `TestResend_AmbiguousSendIsReplayedNotRepeated`, `TestRecord_ClaimFromBeforeARequeueIsDropped`, `TestResend_ConsentRevokedAfterFailureIsSkipped` |
 | Only text a human saw is sent | approval names the revision | `TestApprove_PinsTheRevisionTheHumanSaw` |
 
 **Measured rate** (real clock, 8 workers per channel, real Postgres, 350 messages per channel): about 98 msg/s per channel on the development Mac and 88-98 on a 2-CPU Linux container under load, never more than 100 in any one-second window (200 for both channels together). The limiter paces with slots and also caps actual send times, so a stalled process cannot send a burst when it wakes. What it cannot cover is a pause of more than 20 ms between admitting a send and making it.
 
 **Retry:** 5xx, network errors and timeouts back off exponentially with jitter; 429 honours `Retry-After` (capped at 5 minutes) and counts as an attempt; other 4xx fail at once; after `MAX_ATTEMPTS` (5) sends the message is `failed`. An outcome that may have been delivered is marked `ambiguous:` in `last_error`. Details in [ADR-0007](docs/adr/0007-queue-and-dispatch.md).
 
-**Manual retry:** once a campaign is `completed`, its failed messages are listed (reason codes, no contact data) and can be sent again, each with a fresh `MAX_ATTEMPTS` budget. All campaigns are listed at `/campaigns`. Details in [ADR-0011](docs/adr/0011-campaign-list-and-manual-retry.md).
+**Manual retry:** once a campaign is `completed`, its failed messages are listed (reason codes, no contact data) and can be sent again, each with a fresh `MAX_ATTEMPTS` budget. A resend names the round it saw (an old tab is refused), a campaign has at most 3 rounds, and messages that may already have been delivered need an explicit confirmation, enforced by the server. All campaigns are listed at `/campaigns`. Details in [ADR-0011](docs/adr/0011-campaign-list-and-manual-retry.md).
 
 ## LLM output is untrusted
 
@@ -212,7 +212,7 @@ Run it yourself (it spends money, up to the cap, and never runs in `make test` o
 |---|---|
 | `make test` | script checks, Go tests (`-count=1 -race`) against a throwaway Postgres, vitest (installs npm packages first) |
 | `make test-proxy` | builds the nginx image and checks it in front of a fake upstream: SSE timing, body limits, headers, SPA routes, a recreated backend |
-| `make e2e` | the whole flow with curl through the running stack |
+| `make e2e` | the whole flow with curl through the running stack, including the resend rounds. Resend checks that need failed or possibly delivered messages print `SKIPPED: <why>` on a healthy stack; start it with `MOCK_SERVER_ERROR_RATE=0.9 MOCK_DELAY_RATE=0.01 MOCK_DELAY_MS=11000 make up` to run them all |
 | `make seed` | **wipes** and reseeds the dev database |
 
 No test needs an API key. After dependencies are downloaded no test needs the internet either: the Go and vitest suites were run on a network with no route out.
@@ -265,7 +265,7 @@ Chosen scope, not accidents. Each ADR has its full list.
 **Scale and delivery**
 - **One dispatcher process.** The rate limiter is in-process: two workers would send 200 per second per channel ([ADR-0007](docs/adr/0007-queue-and-dispatch.md)).
 - Delivery is exactly-once only through the provider's idempotency key. A message that fails after an ambiguous attempt may have arrived.
-- A manual retry of an `ambiguous` message can deliver it twice if the provider no longer remembers the key ([ADR-0011](docs/adr/0011-campaign-list-and-manual-retry.md)).
+- **A confirmed resend of an `ambiguous` message can still deliver it twice** if the provider no longer remembers the idempotency key. The server refuses such a resend without an explicit confirmation and allows at most 3 resend rounds per campaign (a constant), but neither can know whether the provider replays: they ask a human and bound the repetition. Campaigns resent before the round counter existed start at round 0 ([ADR-0011](docs/adr/0011-campaign-list-and-manual-retry.md)).
 - The audience is held in memory at approval: fine for tens of thousands, not millions ([ADR-0006](docs/adr/0006-campaign-api.md)).
 - Stopping the server while content is streaming ends in exit code 1; if the port cannot be bound at start, claimed messages wait for their lease.
 
