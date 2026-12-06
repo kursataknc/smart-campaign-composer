@@ -39,5 +39,23 @@ mkdir "$tmp/hdr2" && echo 'x-api-key: abc' > "$tmp/hdr2/a.txt"
 guard "$tmp/hdr2" && bad "an x-api-key header passed" || ok "an x-api-key header is refused"
 guard "$tmp/missing" && ok "a missing directory is not an error" || bad "a missing directory failed the guard"
 
+# A stack that does not come up must leave its logs (the project is removed right after).
+shim=$tmp/shim; mkdir "$shim"
+cat > "$shim/docker" <<'EOS'
+#!/bin/sh
+echo "$*" >> "$SHIM_LOG"
+case "$*" in
+  *" up "*) echo "boom" >&2; exit 1 ;;
+  *" logs "*) echo "SERVER-LOG-MARKER" ;;
+esac
+exit 0
+EOS
+chmod +x "$shim/docker"
+out=$(PATH="$shim:$PATH" SHIM_LOG="$tmp/shim.log" E2E_FRONTEND_PORT=28981 E2E_SERVER_PORT=28980 E2E_POSTGRES_PORT=25982 E2E_MOCK_PORT=29980 ENV_FILE=/dev/null sh scripts/e2e-browser.sh 2>&1); code=$?
+[ "$code" != 0 ] && ok "a stack that fails to start fails the script" || bad "a failing start exited 0"
+case "$out" in *SERVER-LOG-MARKER*) ok "a stack that fails to start prints its logs" ;; *) bad "no compose logs after a failed start: $out" ;; esac
+l=$(grep -n ' logs ' "$tmp/shim.log" | head -1 | cut -d: -f1); d=$(grep -n ' down ' "$tmp/shim.log" | tail -1 | cut -d: -f1)
+{ [ -n "$l" ] && [ -n "$d" ] && [ "$l" -lt "$d" ]; } && ok "the logs are read before the project is removed" || bad "logs not before the final down (logs line '$l', down line '$d')"
+
 [ "$fail" = 0 ] && echo "all e2e-browser safety checks passed"
 exit $fail

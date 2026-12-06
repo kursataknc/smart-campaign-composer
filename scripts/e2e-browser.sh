@@ -61,7 +61,15 @@ if command -v nc >/dev/null 2>&1 && [ -z "$(compose ps -q 2>/dev/null)" ]; then
   done
 fi
 
+# Runs on every exit. When the script is failing (the stack did not come up, or a
+# test failed) the logs are read first: the project is removed right after, and on
+# a CI runner nothing else would say why.
 teardown() {
+  status=$?
+  if [ "$status" -ne 0 ]; then
+    compose ps -a >&2 2>/dev/null || true
+    compose logs --no-color --tail 100 >&2 2>/dev/null || true
+  fi
   if [ "${E2E_KEEP:-}" = "1" ]; then
     echo "e2e-browser: leaving project $PROJECT up (E2E_KEEP=1); remove it with: docker compose -p $PROJECT --env-file /dev/null down -v"
   else
@@ -94,4 +102,4 @@ while [ "$i" -le "$runs" ]; do
   i=$((i + 1))
 done
 [ "$runs" -eq 1 ] || echo "e2e-browser: $passed of $runs runs passed"
-[ "$passed" -eq "$runs" ] || { compose logs --no-color --tail 60 server >&2 || true; exit 1; }
+[ "$passed" -eq "$runs" ] || exit 1
