@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -69,5 +70,41 @@ func TestFailed_NoneNotFoundAndBadPage(t *testing.T) {
 		if _, err := e.svc.Failed(ctx, id, o); !errors.Is(err, ErrBadPage) {
 			t.Errorf("%+v: %v", o, err)
 		}
+	}
+}
+
+// A page of failures must cost what the page and the campaign's failures
+// cost, not what the whole message_attempts table costs. With sequential scans
+// disabled the plan shows which access path the query was written for.
+func TestFailed_PageQueryUsesTheFailedIndex(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	id := campaignWithMessages(t, e, "completed", "failed", "failed")
+	tx, err := e.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `SET LOCAL enable_seqscan = off`); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := tx.Query(ctx, `EXPLAIN `+failedPageSQL, id, int64(0), 21)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var plan string
+	for rows.Next() {
+		var line string
+		if err := rows.Scan(&line); err != nil {
+			t.Fatal(err)
+		}
+		plan += line + "\n"
+	}
+	rows.Close()
+	if !strings.Contains(plan, "messages_failed_idx") {
+		t.Errorf("page plan does not use messages_failed_idx:\n%s", plan)
+	}
+	if strings.Contains(plan, "SubPlan") {
+		t.Errorf("page plan hashes a subplan over all attempts:\n%s", plan)
 	}
 }

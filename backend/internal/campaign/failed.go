@@ -35,10 +35,25 @@ type FailedPage struct {
 	Next             int64 // 0 on the last page
 }
 
-// ambiguousSQL is true when any attempt of message m has an outcome that does
-// not rule out delivery (ADR-0007 D6), not only the latest one.
-const ambiguousSQL = `EXISTS (SELECT 1 FROM message_attempts a WHERE a.message_id = m.id
-	AND a.outcome IN ('ambiguous', 'timeout_ambiguous', 'transport_ambiguous', 'lease_expired'))`
+// historySQL summarises the attempts of message m in one lateral probe per
+// row: the latest outcome and status, and whether ANY attempt has an outcome
+// that does not rule out delivery (ADR-0007 D6), not only the latest one.
+const historySQL = `LEFT JOIN LATERAL (
+	SELECT (array_agg(a.outcome ORDER BY a.id DESC))[1] AS outcome,
+	       (array_agg(a.http_status ORDER BY a.id DESC))[1] AS http_status,
+	       coalesce(bool_or(a.outcome IN ('ambiguous', 'timeout_ambiguous', 'transport_ambiguous', 'lease_expired')), false) AS ambiguous
+	FROM message_attempts a WHERE a.message_id = m.id) h ON true`
+
+const failedTotalsSQL = `SELECT count(m.id), count(m.id) FILTER (WHERE h.ambiguous)
+	FROM campaigns c LEFT JOIN messages m ON m.campaign_id = c.id AND m.status = 'failed'
+	` + historySQL + `
+	WHERE c.id = $1::uuid GROUP BY c.id`
+
+const failedPageSQL = `SELECT m.id, m.user_id, m.channel::text, m.attempts - m.attempt_base,
+		coalesce(h.outcome, ''), coalesce(h.http_status, 0), h.ambiguous
+	FROM messages m ` + historySQL + `
+	WHERE m.campaign_id = $1::uuid AND m.status = 'failed' AND m.id > $2
+	ORDER BY m.id LIMIT $3`
 
 // Failed returns the failed messages of a campaign, oldest id first.
 func (s *Service) Failed(ctx context.Context, id string, o FailedOptions) (FailedPage, error) {
@@ -49,21 +64,14 @@ func (s *Service) Failed(ctx context.Context, id string, o FailedOptions) (Faile
 		return FailedPage{}, ErrNotFound
 	}
 	var p FailedPage
-	err := s.d.Pool.QueryRow(ctx, `SELECT count(m.id), count(m.id) FILTER (WHERE `+ambiguousSQL+`)
-		FROM campaigns c LEFT JOIN messages m ON m.campaign_id = c.id AND m.status = 'failed'
-		WHERE c.id = $1::uuid GROUP BY c.id`, id).Scan(&p.Total, &p.Ambiguous)
+	err := s.d.Pool.QueryRow(ctx, failedTotalsSQL, id).Scan(&p.Total, &p.Ambiguous)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return FailedPage{}, ErrNotFound
 	}
 	if err != nil {
 		return FailedPage{}, fmt.Errorf("campaign: count failed: %w", err)
 	}
-	rows, err := s.d.Pool.Query(ctx, `SELECT m.id, m.user_id, m.channel::text, m.attempts - m.attempt_base,
-			coalesce(last.outcome, ''), coalesce(last.http_status, 0), `+ambiguousSQL+`
-		FROM messages m
-		LEFT JOIN LATERAL (SELECT outcome, http_status FROM message_attempts WHERE message_id = m.id ORDER BY id DESC LIMIT 1) last ON true
-		WHERE m.campaign_id = $1::uuid AND m.status = 'failed' AND m.id > $2
-		ORDER BY m.id LIMIT $3`, id, o.After, o.Limit+1)
+	rows, err := s.d.Pool.Query(ctx, failedPageSQL, id, o.After, o.Limit+1)
 	if err != nil {
 		return FailedPage{}, fmt.Errorf("campaign: failed messages: %w", err)
 	}
