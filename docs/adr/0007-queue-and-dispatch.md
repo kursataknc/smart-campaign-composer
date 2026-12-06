@@ -51,3 +51,6 @@ Fake clock: exactly 100 sends per half-open second per channel and 99-100.5 msg/
 ## Updated (2026-12-06)
 - The attempt limit is per retry round: the policy and the reaper count `attempts - attempt_base`; `attempts` itself stays monotonic and remains the fence ([ADR-0011](0011-campaign-list-and-manual-retry.md)).
 - The known limit "No dead-letter view or manual requeue" is resolved by the same ADR.
+
+## Updated (2026-12-06, Phase 13)
+- **The claim is gated on the campaign** (`approved` or `sending`; its first claim is a conditional flip of the campaign row that a cancel contests), the sweep completes a scheduled campaign only at its `send_at`, and the sweep tick also skips the queued rows of cancelled campaigns. Measured cost of the gate: about +1.1 ms per claim. See [ADR-0012](0012-scheduled-sending.md).
