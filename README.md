@@ -31,7 +31,7 @@ All ports are bound to `127.0.0.1`. If one is taken, change `FRONTEND_PORT`, `SE
 
 ### Mock mode and real Claude
 
-The default, `LLM_MODE=mock`, uses a built-in fake model. **It ignores the brief** and always returns the same rule (Istanbul, added to cart in 30 days, no order in 30 days) and the same Turkish copy. It exists so the whole flow can be run and tested without a key. The UI says "Demo mode".
+The default, `LLM_MODE=mock`, uses a built-in fake model. **It ignores the brief** and always returns the same rule (Istanbul, added to cart in 30 days, no order in 30 days) and the same Turkish copy, with **one exception: a brief that contains `viewed` or `görüntüle` (any case) is declined** the way a real model declines something the rule language cannot express (product views are not stored). Try *"Send a discount to users who viewed a product last week"* to see the "This audience cannot be expressed with the available data" screen without a key. It exists so the whole flow can be run and tested without a key. The UI says "Demo mode".
 
 To use Claude, put this in `.env` and run `docker compose up -d` again:
 
@@ -149,7 +149,8 @@ sequenceDiagram
 | `backend/internal/store`, `seeddata`, `migrations/` | SQL migrations and deterministic fake data |
 | `backend/internal/metrics`, `clock`, `config`, `testdb` | Prometheus text, injectable time, environment, test databases |
 | `frontend/` | Vue 3 + TypeScript + Pinia; `nginx/` serves the build and proxies `/api/` |
-| `scripts/` | scrub, configuration, proxy and end-to-end checks |
+| `e2e/` | Playwright browser tests (own `package.json` and lockfile; not in the frontend image or `make test`) |
+| `scripts/` | scrub, configuration, proxy, end-to-end and browser-test lifecycle checks |
 
 Data: `users`, per-channel `channel_consents`, `orders`, `cart_events`; `campaigns` with revisioned `campaign_contents` and an `llm_calls` audit; `messages` (the queue, `UNIQUE(campaign_id, user_id, channel)` and a unique idempotency key) with `message_attempts`.
 
@@ -221,13 +222,14 @@ Run it yourself (it spends money, up to the cap, and never runs in `make test` o
 | `make test` | script checks, Go tests (`-count=1 -race`) against a throwaway Postgres, vitest (installs npm packages first) |
 | `make test-proxy` | builds the nginx image and checks it in front of a fake upstream: SSE timing, body limits, headers, SPA routes, a recreated backend |
 | `make e2e` | the whole flow with curl through the running stack, including the resend rounds. Resend checks that need failed or possibly delivered messages print `SKIPPED: <why>` on a healthy stack; start it with `MOCK_SERVER_ERROR_RATE=0.9 MOCK_DELAY_RATE=0.01 MOCK_DELAY_MS=11000 make up` to run them all |
+| `make e2e-browser` | Playwright in Chromium (needs Node and a one-time Chromium download of about 170 MB into `~/Library/Caches/ms-playwright` or `~/.cache/ms-playwright`). Starts **its own** compose project `composer-e2e` (own containers, volume, database `composer_e2e`, ports 18081, 18080, 15432, 19090; `E2E_*_PORT` in `.env` or the environment), runs the suite and removes the project with its volume. It refuses another project name and any port a dev stack uses, so a running dev stack and its campaigns are never touched. `E2E_REPEAT=10` runs the suite ten times in a row, `E2E_KEEP=1` leaves the stack up, `E2E_GREP=<pattern>` selects tests |
 | `make seed` | **wipes** and reseeds the dev database |
 
 No test needs an API key. After dependencies are downloaded no test needs the internet either: the Go and vitest suites were run on a network with no route out.
 
 The database is never mocked, because the guarantees above *are* database behaviour. The model, the provider and the clock are interfaces with fakes.
 
-**CI** ([.github/workflows/ci.yml](.github/workflows/ci.yml)): gofmt, vet, `go test -race` with a Postgres service, frontend type check, tests and build, scrub checks, and a Compose end-to-end job. All four jobs passed on GitHub runners at commit `cc7c0e4` (2026-12-06).
+**CI** ([.github/workflows/ci.yml](.github/workflows/ci.yml)): gofmt, vet, `go test -race` with a Postgres service, frontend type check, tests and build, scrub checks, and a Compose end-to-end job. All four jobs passed on GitHub runners at commit `cc7c0e4` (2026-12-06). A fifth job, `browser-e2e`, runs `make e2e-browser` (Chromium cached by the lockfile's Playwright version, no retries) and, on failure only, uploads traces and screenshots after a guard has found no key or credential header in them; it was added after that run and has not run on a GitHub runner yet.
 
 ## Configuration
 
@@ -297,7 +299,6 @@ Chosen scope, not accidents. Each ADR has its full list.
 1. Authentication and a limit on model-calling requests, before anything is exposed.
 2. A shared rate budget (Postgres or Redis) so more than one dispatcher can run.
 3. A larger evaluation set written by someone other than the prompt's author, with content quality graded.
-4. Browser end-to-end tests.
 
 ## Verified from a clean clone
 
