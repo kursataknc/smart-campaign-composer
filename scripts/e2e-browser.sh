@@ -10,8 +10,8 @@
 # anything starts. .env is not read by compose here (--env-file /dev/null), so a
 # real ANTHROPIC_API_KEY in it can never reach this stack.
 #
-# Environment: E2E_FRONTEND_PORT (18081), E2E_SERVER_PORT (18080),
-# E2E_POSTGRES_PORT (15432), E2E_MOCK_PORT (19090); E2E_REPEAT=N runs the whole
+# Environment: E2E_FRONTEND_PORT (28081), E2E_SERVER_PORT (28080),
+# E2E_POSTGRES_PORT (25432), E2E_MOCK_PORT (29090); E2E_REPEAT=N runs the whole
 # suite N times; E2E_KEEP=1 leaves the project up; E2E_GREP=<pattern> selects
 # tests; E2E_CHECK_ONLY=1 runs the safety checks and stops. Extra arguments go to
 # `playwright test`.
@@ -24,10 +24,10 @@ die() { echo "e2e-browser: $1" >&2; exit 2; }
 
 [ "${E2E_PROJECT:-$PROJECT}" = "$PROJECT" ] || die "E2E_PROJECT must be $PROJECT (got '$E2E_PROJECT'): this script only manages that compose project"
 
-FRONTEND_P=$(sh scripts/env-get.sh E2E_FRONTEND_PORT 18081)
-SERVER_P=$(sh scripts/env-get.sh E2E_SERVER_PORT 18080)
-POSTGRES_P=$(sh scripts/env-get.sh E2E_POSTGRES_PORT 15432)
-MOCK_P=$(sh scripts/env-get.sh E2E_MOCK_PORT 19090)
+FRONTEND_P=$(sh scripts/env-get.sh E2E_FRONTEND_PORT 28081)
+SERVER_P=$(sh scripts/env-get.sh E2E_SERVER_PORT 28080)
+POSTGRES_P=$(sh scripts/env-get.sh E2E_POSTGRES_PORT 25432)
+MOCK_P=$(sh scripts/env-get.sh E2E_MOCK_PORT 29090)
 
 # Ports a development stack (or the test database) may be using.
 DEV_PORTS="8080 8081 5432 5433 9090 $(sh scripts/env-get.sh FRONTEND_PORT 8081) $(sh scripts/env-get.sh SERVER_PORT 8080) $(sh scripts/env-get.sh POSTGRES_PORT 5432) $(sh scripts/env-get.sh MOCK_PORT 9090) $(sh scripts/env-get.sh POSTGRES_TEST_PORT 5433)"

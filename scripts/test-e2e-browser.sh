@@ -17,8 +17,8 @@ refuses "the dev frontend port 8081 is refused" "development stack port" E2E_FRO
 refuses "the dev server port 8080 is refused" "development stack port" E2E_SERVER_PORT=8080
 refuses "the dev postgres port 5432 is refused" "development stack port" E2E_POSTGRES_PORT=5432
 refuses "the test postgres port 5433 is refused" "development stack port" E2E_MOCK_PORT=5433
-refuses "a port that FRONTEND_PORT (a changed dev port) uses is refused" "development stack port" FRONTEND_PORT=18081
-refuses "a repeated port is refused" "used twice" E2E_SERVER_PORT=18081
+refuses "a port that FRONTEND_PORT (a changed dev port) uses is refused" "development stack port" FRONTEND_PORT=28081
+refuses "a repeated port is refused" "used twice" E2E_SERVER_PORT=28081
 refuses "a non-numeric port is refused" "not a number" E2E_MOCK_PORT=abc
 out=$(run); code=$?
 [ "$code" = 0 ] && case "$out" in *"project composer-e2e"*) ok "the defaults pass the checks" ;; *) bad "defaults: $out" ;; esac || { [ "$code" = 0 ] || bad "defaults: exit $code: $out"; }
