@@ -16,29 +16,32 @@ import (
 // the "reason" field of brief_unsupported: model text, bounded and stripped of
 // control and invisible characters by internal/llm, never logged.
 var messages = map[string]string{
-	"invalid_request":        "The request body is not valid for this endpoint.",
-	"brief_empty":            "The brief is empty.",
-	"brief_too_long":         "The brief is too long (limit: 2000 characters).",
-	"brief_invalid":          "The brief contains control characters.",
-	"not_found":              "Campaign not found.",
-	"body_too_large":         "The request body is too large.",
-	"unsupported_media_type": "Content-Type must be application/json.",
-	"invalid_state":          "The campaign is not in a state that allows this.",
-	"segment_missing":        "The campaign has no audience yet.",
-	"content_missing":        "The campaign has no content yet.",
-	"revision_required":      "Approval must name the content revision you reviewed.",
-	"content_changed":        "The content changed after the revision you reviewed. Review the current content and approve again.",
-	"empty_audience":         "Nobody can receive this campaign. Approve again with allow_empty_audience to confirm.",
-	"content_invalid":        "The content is not valid (empty, unknown {{variable}} or forbidden characters).",
-	"content_over_limit":     "The content is over a length limit (SMS 160, email subject 80 characters, measured with the longest first name).",
-	"brief_unsupported":      "This audience cannot be expressed with the available data.",
-	"llm_refused":            "The AI declined this request. Rephrase the brief.",
-	"llm_invalid_output":     "The AI's answer was invalid even after one retry. Try again or change the brief.",
-	"llm_truncated":          "The AI's answer was cut off. Try again.",
-	"llm_unavailable":        "The AI service is unavailable. Try again later.",
-	"llm_misconfigured":      "The AI service is not configured correctly.",
-	"internal":               "Something went wrong.",
-	"unavailable":            "The service is not ready.",
+	"invalid_request":             "The request body is not valid for this endpoint.",
+	"brief_empty":                 "The brief is empty.",
+	"brief_too_long":              "The brief is too long (limit: 2000 characters).",
+	"brief_invalid":               "The brief contains control characters.",
+	"not_found":                   "Campaign not found.",
+	"body_too_large":              "The request body is too large.",
+	"unsupported_media_type":      "Content-Type must be application/json.",
+	"invalid_state":               "The campaign is not in a state that allows this.",
+	"retry_round_stale":           "This campaign was resent from another page or the page is out of date. Reload and check the failed messages again.",
+	"retry_limit_reached":         "This campaign has used all its resend rounds.",
+	"retry_confirmation_required": "Some failed messages may already have been delivered. Confirm that they may be sent again.",
+	"segment_missing":             "The campaign has no audience yet.",
+	"content_missing":             "The campaign has no content yet.",
+	"revision_required":           "Approval must name the content revision you reviewed.",
+	"content_changed":             "The content changed after the revision you reviewed. Review the current content and approve again.",
+	"empty_audience":              "Nobody can receive this campaign. Approve again with allow_empty_audience to confirm.",
+	"content_invalid":             "The content is not valid (empty, unknown {{variable}} or forbidden characters).",
+	"content_over_limit":          "The content is over a length limit (SMS 160, email subject 80 characters, measured with the longest first name).",
+	"brief_unsupported":           "This audience cannot be expressed with the available data.",
+	"llm_refused":                 "The AI declined this request. Rephrase the brief.",
+	"llm_invalid_output":          "The AI's answer was invalid even after one retry. Try again or change the brief.",
+	"llm_truncated":               "The AI's answer was cut off. Try again.",
+	"llm_unavailable":             "The AI service is unavailable. Try again later.",
+	"llm_misconfigured":           "The AI service is not configured correctly.",
+	"internal":                    "Something went wrong.",
+	"unavailable":                 "The service is not ready.",
 }
 
 // problem maps an error to an HTTP status and a code from messages. Status 0
@@ -59,6 +62,12 @@ func problem(err error) (int, string) {
 		return http.StatusBadRequest, "brief_too_long"
 	case errors.Is(err, campaign.ErrInvalidState):
 		return http.StatusConflict, "invalid_state"
+	case errors.Is(err, campaign.ErrRetryRoundStale):
+		return http.StatusConflict, "retry_round_stale"
+	case errors.Is(err, campaign.ErrRetryLimit):
+		return http.StatusConflict, "retry_limit_reached"
+	case errors.Is(err, campaign.ErrRetryConfirmation):
+		return http.StatusConflict, "retry_confirmation_required"
 	case errors.Is(err, campaign.ErrNoSegment):
 		return http.StatusConflict, "segment_missing"
 	case errors.Is(err, campaign.ErrNoContent):

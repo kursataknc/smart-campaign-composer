@@ -145,15 +145,25 @@ func (s *Server) approve(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, toDTO(c))
 }
 
-// retryFailed takes an empty JSON object: requiring a JSON body means a
-// cross-origin page needs a CORS preflight to trigger a resend.
+// retryFailed takes the round the sender saw and whether the sender confirmed
+// that failed messages which may have been delivered are sent again. Both are
+// enforced here and in the service, never only in the UI: an old tab or a
+// direct call must not skip them. The body is JSON, so a cross-origin page
+// needs a CORS preflight to trigger a resend.
 func (s *Server) retryFailed(w http.ResponseWriter, r *http.Request) {
-	var in struct{}
+	var in struct {
+		Round            *int `json:"round"`
+		ConfirmAmbiguous bool `json:"confirm_ambiguous"`
+	}
 	if status, code := decodeJSON(w, r, &in, false); code != "" {
 		writeCode(w, status, code, "")
 		return
 	}
-	n, c, err := s.svc.RetryFailed(r.Context(), r.PathValue("id"), campaign.RetryOptions{}) // round and confirmation: Task 3
+	if in.Round == nil || *in.Round < 0 {
+		writeCode(w, http.StatusBadRequest, "invalid_request", "")
+		return
+	}
+	n, c, err := s.svc.RetryFailed(r.Context(), r.PathValue("id"), campaign.RetryOptions{Round: *in.Round, ConfirmAmbiguous: in.ConfirmAmbiguous})
 	if err != nil {
 		s.fail(w, r, err, "")
 		return
