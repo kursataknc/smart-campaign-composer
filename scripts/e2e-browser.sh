@@ -42,12 +42,6 @@ for p in $FRONTEND_P $SERVER_P $POSTGRES_P $MOCK_P; do
 done
 [ "${E2E_CHECK_ONLY:-}" != "1" ] || { echo "e2e-browser: checks ok (project $PROJECT, ports $FRONTEND_P $SERVER_P $POSTGRES_P $MOCK_P)"; exit 0; }
 
-if command -v nc >/dev/null 2>&1; then
-  for p in $FRONTEND_P $SERVER_P $POSTGRES_P $MOCK_P; do
-    ! nc -z 127.0.0.1 "$p" >/dev/null 2>&1 || die "port $p is already in use on this machine: choose another E2E_*_PORT"
-  done
-fi
-
 # Everything compose reads comes from here, never from .env.
 export COMPOSE_PROJECT_NAME=$PROJECT
 export FRONTEND_PORT=$FRONTEND_P SERVER_PORT=$SERVER_P POSTGRES_PORT=$POSTGRES_P MOCK_PORT=$MOCK_P
@@ -59,6 +53,13 @@ export E2E_PROJECT=$PROJECT E2E_DB=$DB E2E_BASE_URL="http://127.0.0.1:$FRONTEND_
 export E2E_REPO_ROOT=$PWD
 
 compose() { docker compose -p "$PROJECT" --env-file /dev/null "$@"; }
+
+# Ports must be free, unless they are held by this very project (E2E_KEEP=1 reuse).
+if command -v nc >/dev/null 2>&1 && [ -z "$(compose ps -q 2>/dev/null)" ]; then
+  for p in $FRONTEND_P $SERVER_P $POSTGRES_P $MOCK_P; do
+    ! nc -z 127.0.0.1 "$p" >/dev/null 2>&1 || die "port $p is already in use on this machine: choose another E2E_*_PORT"
+  done
+fi
 
 teardown() {
   if [ "${E2E_KEEP:-}" = "1" ]; then
