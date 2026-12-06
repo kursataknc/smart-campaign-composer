@@ -116,7 +116,7 @@ const cols = ['queued', 'sending', 'sent', 'failed', 'skipped'] as const
     </p>
     <div v-if="pending" class="notice" data-test="schedule-box">
       <p v-if="upcoming && sendAtText" data-test="scheduled">
-        <strong data-mark="Scheduled:">Scheduled for {{ sendAtText.local }}</strong> in your time zone, {{ sendAtText.zone }} ({{ sendAtText.offset }}), which is {{ sendAtText.utc }}. Nothing is sent before then.
+        <strong data-mark="Scheduled:">{{ sendAtText.local }}</strong> in your time zone, {{ sendAtText.zone }} ({{ sendAtText.offset }}), which is <span class="nowrap">{{ sendAtText.utc }}</span>. Nothing is sent before then.
       </p>
       <p v-else data-test="waiting">The send time has passed. The campaign is waiting to start; the first message goes out as soon as the sender picks it up.</p>
       <div v-if="!confirming" class="row">
@@ -145,6 +145,7 @@ const cols = ['queued', 'sending', 'sent', 'failed', 'skipped'] as const
       <p class="muted" data-test="progress-text">{{ done }} of {{ total }} messages done ({{ percent }}%)</p>
     </div>
 
+    <div class="scroll" tabindex="0" role="region" aria-label="Messages by channel and status">
     <table class="counts">
       <caption class="sr-only">Messages by channel and status</caption>
       <thead>
@@ -160,8 +161,9 @@ const cols = ['queued', 'sending', 'sent', 'failed', 'skipped'] as const
         </tr>
       </tbody>
     </table>
+    </div>
 
-    <p v-if="failed > 0" class="notice error" data-test="failed-note"><strong data-mark="Failed:">{{ failed }} {{ failed === 1 ? 'message' : 'messages' }} failed</strong> after all retries.</p>
+    <p v-if="failed > 0" class="notice error" data-test="failed-note"><strong data-mark="Failed:">{{ failed }} {{ failed === 1 ? 'message' : 'messages' }}</strong> could not be sent after all retries.</p>
     <FailedMessages v-if="failed > 0 && status === 'completed' && campaign" :key="campaign.id" :campaign-id="campaign.id" @resend="resend" />
     <div v-if="notices.length" class="notice warn" data-test="notices">
       <p v-for="(n, i) in notices" :key="i">{{ n }}</p>

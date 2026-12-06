@@ -104,6 +104,15 @@ export interface FailedMessage {
   ambiguous: boolean
 }
 
+// How many people would get, from a draft, the text another campaign already
+// sent or queued for them. Counts only; it never blocks an approval.
+export interface RepeatNotice {
+  revision: number
+  sms: number
+  email: number
+  total: number
+}
+
 export interface FailedPage {
   total: number
   ambiguous: number

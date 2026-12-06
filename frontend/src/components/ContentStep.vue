@@ -7,6 +7,7 @@ import { useAnnounceStore } from '../stores/announce'
 import { useCampaignStore } from '../stores/campaign'
 import ApproveBar from './ApproveBar.vue'
 import Counter from './Counter.vue'
+import RepeatNotice from './RepeatNotice.vue'
 import SmsSegments from './SmsSegments.vue'
 import TemplatePreview from './TemplatePreview.vue'
 
@@ -160,6 +161,7 @@ function save() {
           <button type="submit" data-test="save" :disabled="locked || !dirty || overLimit">{{ phase === 'saving' ? 'Saving…' : 'Save changes' }}</button>
         </div>
       </form>
+      <RepeatNotice v-if="phase === 'review' && content && store.campaign" :id="store.campaign.id" :revision="content.revision" />
       <ApproveBar :state="state" :dirty="dirty" @approve="(o) => store.approve(o)" />
     </template>
 

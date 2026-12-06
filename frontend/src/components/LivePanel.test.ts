@@ -73,7 +73,7 @@ describe('LivePanel', () => {
     const { w, src } = await setup()
     src.emit('status', snapshot({ sms: { queued: 0, sending: 0, sent: 8, failed: 2, skipped: 0 } }))
     await flushPromises()
-    expect(w.get('[data-test=failed-note]').text()).toMatch(/2 messages failed/i)
+    expect(w.get('[data-test=failed-note]').text()).toMatch(/2 messages could not be sent/i)
     w.unmount()
   })
 

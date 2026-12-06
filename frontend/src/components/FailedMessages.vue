@@ -93,7 +93,8 @@ const reason = (code: string) => (Object.hasOwn(reasons, code) ? reasons[code]! 
       <button type="button" data-test="resend" :disabled="blocked" @click="resend">{{ store.resending ? 'Resending…' : 'Resend failed messages' }}</button>
     </div>
     <p v-if="error" class="notice error" data-test="failed-error">The list could not be read. {{ messageFor(error) }}</p>
-    <table v-if="rows.length" class="counts">
+    <div v-if="rows.length" class="scroll" tabindex="0" role="region" aria-label="Failed messages and why">
+    <table class="counts">
       <caption class="sr-only">Failed messages and why</caption>
       <thead>
         <tr>
@@ -114,6 +115,7 @@ const reason = (code: string) => (Object.hasOwn(reasons, code) ? reasons[code]! 
         </tr>
       </tbody>
     </table>
+    </div>
     <div v-if="next !== null || error" class="row">
       <button type="button" data-test="failed-more" :disabled="loading" @click="load">{{ error ? 'Read the list again' : 'Show more' }}</button>
     </div>

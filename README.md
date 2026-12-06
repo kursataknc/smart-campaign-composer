@@ -73,6 +73,7 @@ Earlier campaigns and failures:
 
 ```sh
 curl -s 'localhost:8080/campaigns?limit=5'                       # newest first; next page: &before=<next_before>
+curl -s 'localhost:8080/campaigns/$ID/repeats?revision=1'          # draft only: how many people already have this exact text (counts)
 curl -s  localhost:8080/campaigns/$ID/messages/failed            # reason codes, no phone or email
 curl -s -XPOST localhost:8080/campaigns/$ID/retry-failed -H 'Content-Type: application/json' -d '{"round":0}'   # round: retry_round of the failed view; add "confirm_ambiguous":true when `ambiguous` > 0
 ```
@@ -169,6 +170,7 @@ Queue behaviour is tested against real Postgres, never a mock.
 | Nobody is contacted without consent | the compiler wraps every rule in the consent filter; consent is checked again at send time | `TestCompile_consentWrapsWholeTree`, `TestRevokedNeverSelected`, `TestApprove_ConsentRevokedAfterPreview`, `TestDispatch_ConsentRevokedAfterApprovalIsSkipped` |
 | A manual resend never sends twice (while the provider remembers the key); one that may deliver twice needs a confirmation, and rounds are capped | same idempotency key, campaign row lock, only `failed` rows, `attempts` stays the fence; round, limit and confirmation checked on the server | `TestRetryFailed_ConcurrentDouble`, `TestRetryFailed_ConcurrentSameRoundCountsOnce`, `TestRetryFailed_AmbiguousWithoutConfirmationIsRefusedAndQueuesNothing`, `TestRetryFailed_RoundLimit`, `TestRetryFailed_StaleRound`, `TestResend_ForgetfulProviderDeliversTwiceOnlyAfterConfirmation`, `TestResend_AmbiguousSendIsReplayedNotRepeated`, `TestRecord_ClaimFromBeforeARequeueIsDropped`, `TestResend_ConsentRevokedAfterFailureIsSkipped` |
 | Only text a human saw is sent | approval names the revision | `TestApprove_PinsTheRevisionTheHumanSaw` |
+| The same text from two campaigns is noticed, not silently sent | the review step counts people who already have it (rendered text, same channel; sent within 24 hours, queued or possibly delivered) and says so; nothing blocks | `TestRepeats_SameTextCountsPeoplePerChannel`, `TestRepeats_ScheduledPendingRowsCountWhateverTheApprovalAge`, `TestRepeats_SkippedAndCancelledRowsAreNotRepeats`, `TestRepeatsEndpoint` |
 
 **Measured rate** (real clock, 8 workers per channel, real Postgres, 350 messages per channel): about 98 msg/s per channel on the development Mac and 88-98 on a 2-CPU Linux container under load, never more than 100 in any one-second window (200 for both channels together). The limiter paces with slots and also caps actual send times, so a stalled process cannot send a burst when it wakes. What it cannot cover is a pause of more than 20 ms between admitting a send and making it.
 
@@ -208,7 +210,7 @@ Measured on 2026-12-06 with `claude-sonnet-5-5` and `claude-haiku-5-5`: 15 brief
 - Streaming: previews arrive in 34-42 pieces instead of 3 since tool inputs are streamed eagerly. One full flow on sonnet through compose: 447 of 447 sent.
 - `strict` tool schemas are not used: the API rejects the recursive rule schema.
 
-Run it yourself (it spends money, up to the cap, and never runs in `make test` or CI): `make eval-live EVAL_OUT=<new file>` with `ANTHROPIC_API_KEY` in `.env`; `EVAL_MAX_USD`, `EVAL_RUNS`, `EVAL_MODELS` and `EVAL_HOLDOUT=only` are optional.
+Run it yourself (it spends money, up to the cap, and never runs in `make test` or CI): `make eval-live EVAL_OUT=<new file>` with `ANTHROPIC_API_KEY` in `.env`; `EVAL_MAX_USD`, `EVAL_RUNS`, `EVAL_MODELS` and `EVAL_HOLDOUT=only` are optional (`EVAL_HOLDOUT` accepts only empty or `only`; anything else stops the run before a call is made).
 
 ## Tests
 
@@ -289,7 +291,8 @@ Chosen scope, not accidents. Each ADR has its full list.
 - "Added to cart and did not buy" means: a cart event in the window and no order in the window, not "no order after that event" ([ADR-0004](docs/adr/0004-segment-dsl-and-compiler.md)). Product views cannot be targeted; such a brief is declined by the model, which is a prompt rule, not a guarantee.
 - Lengths are code points. The SMS segment figure is an estimate that limits nothing: operators can count differently, national language tables are not counted, and the sources disagree about `Ç`/`ç` ([ADR-0010](docs/adr/0010-sms-segment-counter.md)).
 - The counter's name length is the one stored with the revision. If the audience changed since, it can miss a refusal or warn needlessly ([ADR-0008](docs/adr/0008-frontend-proxy-and-flow.md)).
-- Nothing stops two campaigns from sending the same person the same text.
+- Two campaigns can still send the same person the same text. The review step warns (counts only: people who got or will get exactly that text in the last 24 hours, [ADR-0013](docs/adr/0013-repeat-notice.md)); it does not block, and a copy that differs by one word is not noticed.
+- An approval with no send time cannot be cancelled from the screen: the campaign is sending within a poll, so the Cancel button exists only for a scheduled send. The API allows a cancel until the first message is claimed.
 - A refresh during streaming loses the stream.
 - Not built: A/B variants, per-recipient language, editing or pausing a scheduled campaign (cancel and approve again).
 - Smaller UI items are listed in [ADR-0008](docs/adr/0008-frontend-proxy-and-flow.md).
@@ -302,6 +305,10 @@ Chosen scope, not accidents. Each ADR has its full list.
 
 ## Verified from a clean clone
 
-Verified on 2026-12-03 from a fresh clone at commit `82c19d0`, before the Phase 9 to 12 changes (not repeated since), with no API key and new volumes: `docker compose build --pull --no-cache` (35 s) and `up --wait` (12 s), `/healthz`, `make e2e` (428 of 428 sent), `make test-proxy`, `make test` with empty Go and npm caches (67 s) and `make seed`. The tour's commands, and a run with the default ports occupied and others set in `.env`, were checked in the same way at the earlier commit `31ede55`. The Docker base images were already cached, so a first download is not in these times.
+Verified on 2026-12-03 from a fresh clone at commit `82c19d0`, before the Phase 9 to 14b changes (not repeated since), with no API key and new volumes: `docker compose build --pull --no-cache` (35 s) and `up --wait` (12 s), `/healthz`, `make e2e` (428 of 428 sent), `make test-proxy`, `make test` with empty Go and npm caches (67 s) and `make seed`. The tour's commands, and a run with the default ports occupied and others set in `.env`, were checked in the same way at the earlier commit `31ede55`. The Docker base images were already cached, so a first download is not in these times.
 
 With: macOS (Darwin 27.3.0, OrbStack), Docker 29.8.2, Compose 5.5.0, Go 1.27.4, Node 26.14.0, npm 11.21.3, GNU Make 3.81. Not verified: Windows and Docker Desktop. The CI workflow passed on GitHub's Ubuntu runners at `cc7c0e4`.
+
+## License
+
+MIT, see [LICENSE](LICENSE). The case text in `docs/CASE.md` is the original assignment and is not covered by this license.

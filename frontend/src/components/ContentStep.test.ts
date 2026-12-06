@@ -561,3 +561,31 @@ describe('SMS segment estimate', () => {
     w.unmount()
   })
 })
+
+describe('repeat notice in review', () => {
+  it('shows beside the approval, follows the revision, and never disables Approve', async () => {
+    const repeats = vi.fn(async (_id: string, rev: number) => ({ revision: rev, sms: rev === 1 ? 2 : 0, email: 0, total: rev === 1 ? 2 : 0 }))
+    const s = await setup()
+    ;(s.client as unknown as { repeats: unknown }).repeats = repeats
+    await s.w.get('[data-test=generate]').trigger('click')
+    s.gate.push(final({ revision: 1 }))
+    await flushPromises()
+    expect(repeats).toHaveBeenCalledWith(makeCampaign().id, 1)
+    expect(s.w.get('[data-test=repeat-notice]').text()).toMatch(/2 people/)
+    expect(s.w.get('[data-test=approve]').attributes('disabled')).toBeUndefined()
+    await expectNoA11yViolations(s.w.element)
+    s.w.unmount()
+  })
+
+  it('is not asked for while the content is still streaming', async () => {
+    const s = await setup()
+    const repeats = vi.fn(async () => ({ revision: 1, sms: 1, email: 0, total: 1 }))
+    ;(s.client as unknown as { repeats: unknown }).repeats = repeats
+    await s.w.get('[data-test=generate]').trigger('click')
+    s.gate.push(preview('Hi'))
+    await flushPromises()
+    expect(repeats).not.toHaveBeenCalled()
+    expect(s.w.find('[data-test=repeat-notice]').exists()).toBe(false)
+    s.w.unmount()
+  })
+})

@@ -23,7 +23,7 @@ test('failed messages are readable without contact data, and resend only after c
   // The panel and the failed view: reasons as words, never contact data or provider text.
   await expect(page.getByTestId('status')).toHaveText('Completed')
   await expect(page.getByTestId('sms-failed')).toHaveText('3')
-  await expect(page.getByTestId('failed-note')).toContainText('3 messages failed after all retries.')
+  await expect(page.getByTestId('failed-note')).toContainText('3 messages could not be sent after all retries.')
   await expect(page.getByTestId('failed-row')).toHaveCount(3)
   const rows = page.getByTestId('failed-row')
   await expect(rows.filter({ hasText: 'Provider error' })).toHaveCount(2)

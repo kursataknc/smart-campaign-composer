@@ -35,8 +35,8 @@ func envOr(name, def string) string {
 
 // selected keeps the held-out briefs apart: they are run once, by themselves,
 // after the prompt is final.
-func selected(c evalrun.Case, holdout string) bool {
-	return c.Holdout == (holdout == "only")
+func selected(c evalrun.Case, holdoutOnly bool) bool {
+	return c.Holdout == holdoutOnly
 }
 
 func calls(t *testing.T, model string, recs []llm.CallRecord, b *evalrun.Budget) []evalrun.CallResult {
@@ -107,10 +107,14 @@ func TestLive_Eval(t *testing.T) {
 		t.Logf("%s run %d %s %s: %s (spent $%.4f)", r.Model, r.Run, r.Case, r.Stage, r.Grade, budget.Spent)
 	}
 
+	holdoutOnly, err := evalrun.ParseHoldout(os.Getenv("EVAL_HOLDOUT"))
+	if err != nil {
+		t.Fatal(err) // before any call: the run is billed
+	}
 	for _, model := range strings.Split(envOr("EVAL_MODELS", "claude-haiku-5-5,claude-sonnet-5-5"), ",") {
 		for run := 1; run <= runs; run++ {
 			for _, c := range cases {
-				if !selected(c, os.Getenv("EVAL_HOLDOUT")) {
+				if !selected(c, holdoutOnly) {
 					continue
 				}
 				// Segment and content, each with its one repair.

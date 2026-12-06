@@ -1,6 +1,6 @@
 import { ApiError, errorFromResponse, networkError } from './errors'
 import { postEventStream } from '../sse/stream'
-import type { Campaign, CampaignPage, Content, ContentFields, FailedPage, ResendRequest, ResendResult, StreamEvent } from './types'
+import type { Campaign, CampaignPage, Content, ContentFields, FailedPage, RepeatNotice, ResendRequest, ResendResult, StreamEvent } from './types'
 
 export interface ClientConfig {
   base?: string
@@ -96,6 +96,7 @@ export function createClient(cfg: ClientConfig = {}) {
     // The empty object is deliberate: the server requires a JSON body.
     cancel: (id: string) => call<Campaign>('POST', `/campaigns/${encodeURIComponent(id)}/cancel`, {}),
     listCampaigns: (before?: string) => call<CampaignPage>('GET', before ? `/campaigns?before=${encodeURIComponent(before)}` : '/campaigns'),
+    repeats: (id: string, revision: number) => call<RepeatNotice>('GET', `/campaigns/${encodeURIComponent(id)}/repeats?revision=${revision}`),
     failedMessages: (id: string, after?: number) => call<FailedPage>('GET', `/campaigns/${encodeURIComponent(id)}/messages/failed${after ? `?after=${after}` : ''}`),
     // The empty object is deliberate: the server requires a JSON body.
     retryFailed: (id: string, r: ResendRequest) => call<ResendResult>('POST', `/campaigns/${encodeURIComponent(id)}/retry-failed`, { round: r.round, confirm_ambiguous: r.confirm_ambiguous }),

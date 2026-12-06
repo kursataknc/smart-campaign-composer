@@ -49,7 +49,7 @@ describe('a scheduled campaign', () => {
   it('says when it will be sent, in local time with the zone, and that nothing goes before then', async () => {
     const { w } = await setup()
     const box = w.get('[data-test=scheduled]').text()
-    expect(box).toMatch(/Scheduled for/)
+    expect(box).toMatch(/Nothing is sent before then/)
     expect(box).toContain('14:30')
     expect(box).toContain('Europe/Istanbul')
     expect(box).toContain('UTC+03:00')
