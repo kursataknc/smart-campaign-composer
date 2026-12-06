@@ -14,11 +14,11 @@ The browser shows an **estimate** under the SMS field. It is information only: t
 - **D4 Neither `Ç` nor `ç` counts as GSM-7. This one is uncertain.** The text of the standard (3GPP TS 23.038 / GSM 03.38) was **not read**. The source used, Unicode's [GSM0338.TXT](https://unicode.org/Public/MAPPINGS/ETSI/GSM0338.TXT) (table 2.0), maps 0x09 to small `ç` and notes that the specification shows a capital `Ç`: the sources disagree. The estimate is deliberately on the expensive side: it does not understate for either letter, and it overstates for whichever one a given network does accept. Rejected: `Ç` only (understates for `Ç` where an encoder follows the Unicode mapping); `ç` only (the mirror image); both (understates for one of the two on either kind of encoder).
 - **D5 Not modelled:** the Turkish national language shift tables (they need a user data header and operator and handset support; the mock provider has no such thing) and providers that transliterate.
 
-Turkish letters: `ö Ö ü Ü` stay in GSM-7; `Ç ç ş Ş ğ Ğ ı İ` force UCS-2. So does the fallback name `Müşterimiz`, and typographic punctuation (`’ “ ” —`).
+Turkish letters: `ö Ö ü Ü` stay in GSM-7; `ş Ş ğ Ğ ı İ` force UCS-2, and `Ç ç` are counted that way here (D4). So does the fallback name `Müşterimiz`, and typographic punctuation (`’ “ ” —`).
 
 ## What the tests prove (and do not)
 - The fixture covers each Turkish letter, every extension character, the 160/161, 70/71 and multi-part boundaries, pairs on a boundary, decomposed letters and look-alikes (tab, backtick, no-break space). The tables are compared code point by code point with the numbers listed in the test from GSM0338.TXT (0x09 and the escape left out).
-- Deliberate mutations (`ç` or `Ç` added, one table character mistyped, extension cost 1, `ceil`, 160 for 153, 70 for 67, code points for UTF-16 units, the wide name filled with `x`, identical results not merged, the name length fixed at 10, the description id dropped) each turned a named test red.
+- Deliberate mutations (`ç` added, `Ç` added, one table character mistyped, extension cost 1, `ceil`, 160 for 153, 70 for 67, code points for UTF-16 units, the wide name filled with `x`, identical results not merged, the name length fixed at 10, the description id dropped) each turned a named test red.
 - Nothing was sent over a real network, and no operator or provider was asked how it counts.
 
 ## Known limits
