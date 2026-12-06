@@ -3,6 +3,7 @@ import { EXEMPTIONS, expectAccessible } from '../support/a11y'
 import { completedCampaign } from '../support/api'
 import { forgeFailures } from '../support/failures'
 import { checkEnv, sql, uuidOrThrow } from '../support/stack'
+import { localDate, offsetLabel, utcInstant } from '../support/time'
 
 // The helpers carry the suite's safety and its one shortcut, so they are tested.
 
@@ -50,4 +51,23 @@ test('the accessibility check fails on a violation and honours only a scoped exe
   } finally {
     EXEMPTIONS.pop()
   }
+})
+
+test.describe('the time helper agrees with known zone rules', () => {
+  test('Istanbul has no daylight saving: UTC+3 all year', () => {
+    expect(utcInstant('2026-12-07T09:00', 'Europe/Istanbul')).toBe('2026-12-07T06:00:00.000Z')
+    expect(utcInstant('2027-07-01T09:00', 'Europe/Istanbul')).toBe('2027-07-01T06:00:00.000Z')
+    expect(offsetLabel('2026-12-07T09:00', 'Europe/Istanbul')).toBe('UTC+03:00')
+  })
+  test('New York is UTC-5 in winter and UTC-4 in summer', () => {
+    expect(utcInstant('2026-12-07T09:00', 'America/New_York')).toBe('2026-12-07T14:00:00.000Z')
+    expect(utcInstant('2027-07-01T09:00', 'America/New_York')).toBe('2027-07-01T13:00:00.000Z')
+    expect(offsetLabel('2027-07-01T09:00', 'America/New_York')).toBe('UTC-04:00')
+  })
+  test('the date part is the date in that zone, not in UTC', () => {
+    // 23:30 UTC on the 6th is already the 7th in Istanbul and still the 6th in New York.
+    const at = new Date('2026-12-06T23:30:00Z')
+    expect(localDate(at, 'Europe/Istanbul')).toBe('2026-12-07')
+    expect(localDate(at, 'America/New_York')).toBe('2026-12-06')
+  })
 })
