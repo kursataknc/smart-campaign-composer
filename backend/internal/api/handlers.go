@@ -145,4 +145,20 @@ func (s *Server) approve(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, toDTO(c))
 }
 
+// retryFailed takes an empty JSON object: requiring a JSON body means a
+// cross-origin page needs a CORS preflight to trigger a resend.
+func (s *Server) retryFailed(w http.ResponseWriter, r *http.Request) {
+	var in struct{}
+	if status, code := decodeJSON(w, r, &in, false); code != "" {
+		writeCode(w, status, code, "")
+		return
+	}
+	n, c, err := s.svc.RetryFailed(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.fail(w, r, err, "")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"requeued": n, "campaign": toDTO(c)})
+}
+
 func rawJSON(b []byte) any { return json.RawMessage(b) }

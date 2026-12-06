@@ -14,6 +14,9 @@ const model = computed(() => campaign.campaign?.model ?? null)
   <header class="app-header">
     <div class="inner">
       <h1><RouterLink to="/">Smart Campaign Composer</RouterLink></h1>
+      <nav aria-label="Main">
+        <RouterLink to="/campaigns" data-test="nav-campaigns">Campaigns</RouterLink>
+      </nav>
       <ModeBadge v-if="model" :model="model" />
     </div>
   </header>

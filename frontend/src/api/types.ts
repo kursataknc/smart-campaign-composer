@@ -72,3 +72,41 @@ export type StreamEvent =
   | { kind: 'retry' }
   | { kind: 'final'; content: Content; repaired: boolean }
   | { kind: 'error'; code: string }
+
+export interface CampaignListItem {
+  id: string
+  brief: string
+  status: CampaignStatus
+  model: string
+  created_at: string
+  approved_at: string | null
+  messages: { total: number; sent: number; failed: number; skipped: number }
+}
+
+export interface CampaignPage {
+  campaigns: CampaignListItem[]
+  next_before: string | null
+}
+
+// Codes and numbers only: the server sends no address, name or provider text.
+export interface FailedMessage {
+  id: number
+  user_id: number
+  channel: 'sms' | 'email'
+  tries: number
+  outcome: string
+  http_status: number | null
+  ambiguous: boolean
+}
+
+export interface FailedPage {
+  total: number
+  ambiguous: number
+  messages: FailedMessage[]
+  next_after: number | null
+}
+
+export interface ResendResult {
+  requeued: number
+  campaign: Campaign
+}

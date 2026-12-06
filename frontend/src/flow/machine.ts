@@ -36,6 +36,7 @@ export type FlowEvent =
   | { type: 'approve-start' }
   | { type: 'approved'; campaign: Campaign }
   | { type: 'approve-failed'; code: string }
+  | { type: 'resent'; campaign: Campaign }
   | { type: 'reset' }
 
 function fromCampaign(c: Campaign): FlowState {
@@ -91,6 +92,8 @@ export function transition(s: FlowState, e: FlowEvent): FlowState {
     case 'approve-failed':
       if (s.phase !== 'approving') return s
       return e.code === 'content_changed' ? { phase: 'stale', campaign: s.campaign, content: s.content } : { phase: 'review', campaign: s.campaign, content: s.content, error: e.code }
+    case 'resent':
+      return s.phase === 'approved' ? fromCampaign(e.campaign) : s
     case 'reset':
       return { phase: 'empty' }
   }

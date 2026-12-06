@@ -36,7 +36,8 @@ type Decision struct {
 const maxErrorBytes = 300
 
 // decide maps the result of one Send to a Decision. attempts is the number of
-// Send calls made so far including this one (the queue increments it at claim).
+// Send calls made so far in this retry round including this one (the claim's
+// attempts minus its attempt base).
 // It is a pure function so the whole table is tested without a database.
 func decide(err error, attempts int, p Policy, jitter func() float64) Decision {
 	if err == nil {

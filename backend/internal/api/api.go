@@ -49,12 +49,15 @@ func New(svc *campaign.Service, ping func(context.Context) error, log *slog.Logg
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.healthz)
+	mux.HandleFunc("GET /campaigns", s.listCampaigns)
 	mux.HandleFunc("POST /campaigns", s.createCampaign)
 	mux.HandleFunc("GET /campaigns/{id}", s.getCampaign)
 	mux.HandleFunc("PUT /campaigns/{id}/content", s.editContent)
 	mux.HandleFunc("POST /campaigns/{id}/content/stream", s.streamContent)
 	mux.HandleFunc("POST /campaigns/{id}/approve", s.approve)
 	mux.HandleFunc("GET /campaigns/{id}/events", s.events)
+	mux.HandleFunc("GET /campaigns/{id}/messages/failed", s.failedMessages)
+	mux.HandleFunc("POST /campaigns/{id}/retry-failed", s.retryFailed)
 	if s.metrics != nil {
 		mux.Handle("GET /metrics", s.metrics)
 	}

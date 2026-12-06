@@ -2,7 +2,7 @@
 # API-level end-to-end smoke test through the frontend's proxy, against the
 # running stack (make up, or docker compose up -d --build). It walks the same
 # requests the browser makes: brief -> stream -> edit -> stale approve -> approve
-# -> live events until completed. Uses only curl, sed, grep and awk.
+# -> live events until completed -> list, failed view, resend. Uses only curl, sed, grep and awk.
 set -eu
 
 PORT=$(sh "$(dirname "$0")/env-get.sh" FRONTEND_PORT 8081)
@@ -90,5 +90,26 @@ DONE=$(echo "$LAST" | grep -o '"\(sent\|failed\|skipped\)":[0-9]*' | cut -d: -f2
 [ "$DONE" = "$T" ] || fail "sent+failed+skipped ($DONE) != total ($T)"
 SENT=$(echo "$LAST" | grep -o '"sent":[0-9]*' | cut -d: -f2 | awk '{s+=$1} END {print s+0}')
 echo "ok   [completed] total=$T sent=$SENT"
+
+step="the campaign is in the list"
+code=$(curl -s -o "$WORK/l.json" -w '%{http_code}' "$API/campaigns?limit=5")
+[ "$code" = "200" ] && grep -q "\"id\":\"$ID\"" "$WORK/l.json" || fail "expected 200 with $ID, got $code: $(head -c 300 "$WORK/l.json")"
+grep -q '"phone"\|"email":"\|@example' "$WORK/l.json" && fail "the list carries contact data"
+ok
+
+step="failed messages are readable without contact data"
+code=$(curl -s -o "$WORK/f.json" -w '%{http_code}' "$API/campaigns/$ID/messages/failed")
+[ "$code" = "200" ] || fail "expected 200, got $code"
+grep -q '"phone"\|"to":\|@example\|last_error' "$WORK/f.json" && fail "contact data or provider text in the failed view"
+FAILED=$(num total < "$WORK/f.json")
+ok
+
+step="resend the failed messages (there were $FAILED)"
+code=$(curl -s -o "$WORK/r.json" -w '%{http_code}' -X POST -H 'Content-Type: application/json' --data '{}' "$API/campaigns/$ID/retry-failed")
+[ "$code" = "200" ] || fail "expected 200, got $code: $(head -c 300 "$WORK/r.json")"
+[ "$(num requeued < "$WORK/r.json")" = "$FAILED" ] || fail "requeued is not $FAILED: $(head -c 100 "$WORK/r.json")"
+curl -sN --max-time 90 "$API/campaigns/$ID/events" > "$WORK/events2.txt" || true
+grep '^data:' "$WORK/events2.txt" | tail -1 | grep -q '"status":"completed"' || fail "not completed again after the resend"
+ok
 
 echo "OK: end-to-end smoke test passed (campaign $ID)"
