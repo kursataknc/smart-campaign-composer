@@ -145,7 +145,7 @@ func (d *Dispatcher) RunOnce(ctx context.Context, ch provider.Channel) (worked b
 	cancel()
 	latency := time.Since(started)
 
-	dec := decide(sendErr, c.Attempts, d.cfg.Policy, d.jitter)
+	dec := decide(sendErr, c.Attempts-c.AttemptBase, d.cfg.Policy, d.jitter)
 	if dec.Abandon {
 		return true, nil
 	}

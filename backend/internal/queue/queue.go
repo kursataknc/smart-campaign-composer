@@ -47,6 +47,9 @@ type Claimed struct {
 	Body       string
 	Key        string // stored idempotency key, sent to the provider as is
 	Attempts   int
+	// AttemptBase is the attempt count when the current retry round started;
+	// the retry policy counts Attempts - AttemptBase.
+	AttemptBase int
 }
 
 // Result is what happened to a claimed message.
@@ -73,14 +76,14 @@ WITH picked AS (
 	FROM picked
 	WHERE m.id = picked.id
 	RETURNING m.id, m.campaign_id AS cid, m.campaign_id::text AS campaign_id, m.user_id, m.channel::text AS channel,
-		coalesce(m.rendered_subject, '') AS subject, m.rendered_body, m.idempotency_key, m.attempts
+		coalesce(m.rendered_subject, '') AS subject, m.rendered_body, m.idempotency_key, m.attempts, m.attempt_base
 ), flip AS (
 	-- Same statement as the claim: a cancelled caller cannot leave rows claimed
 	-- but unreported, and the campaign cannot lag its first claim.
 	UPDATE campaigns SET status = 'sending'
 	WHERE id IN (SELECT cid FROM upd) AND status = 'approved'
 )
-SELECT upd.id, upd.campaign_id, upd.user_id, upd.channel, upd.subject, upd.rendered_body, upd.idempotency_key, upd.attempts,
+SELECT upd.id, upd.campaign_id, upd.user_id, upd.channel, upd.subject, upd.rendered_body, upd.idempotency_key, upd.attempts, upd.attempt_base,
 	CASE upd.channel WHEN 'email' THEN u.email ELSE coalesce(u.phone, '') END
 FROM upd JOIN users u ON u.id = upd.user_id
 ORDER BY upd.id`
@@ -101,7 +104,7 @@ func (q *Queue) Claim(ctx context.Context, ch provider.Channel, n int, lease tim
 	for rows.Next() {
 		var c Claimed
 		var channel string
-		if err := rows.Scan(&c.ID, &c.CampaignID, &c.UserID, &channel, &c.Subject, &c.Body, &c.Key, &c.Attempts, &c.To); err != nil {
+		if err := rows.Scan(&c.ID, &c.CampaignID, &c.UserID, &channel, &c.Subject, &c.Body, &c.Key, &c.Attempts, &c.AttemptBase, &c.To); err != nil {
 			return nil, fmt.Errorf("queue: claim scan: %w", err)
 		}
 		c.Channel = provider.Channel(channel)
@@ -175,12 +178,12 @@ func (q *Queue) Release(ctx context.Context, c Claimed) (applied bool, err error
 
 const reapSQL = `
 WITH expired AS (
-	SELECT id, attempts FROM messages
+	SELECT id, attempts, attempts - attempt_base AS tries FROM messages
 	WHERE status = 'sending' AND locked_until < $1
 	FOR UPDATE SKIP LOCKED
 ), upd AS (
 	UPDATE messages m
-	SET status = (CASE WHEN e.attempts >= $2 THEN 'failed' ELSE 'queued' END)::message_status,
+	SET status = (CASE WHEN e.tries >= $2 THEN 'failed' ELSE 'queued' END)::message_status,
 		locked_until = NULL,
 		next_attempt_at = $1,
 		last_error = 'ambiguous: lease expired after attempt ' || e.attempts || '; the send may have happened'
@@ -194,7 +197,8 @@ WITH expired AS (
 SELECT count(*) FILTER (WHERE status = 'queued'), count(*) FILTER (WHERE status = 'failed') FROM upd`
 
 // Reap returns messages whose lease expired (a crashed or stalled worker) to
-// the queue, or fails them once maxAttempts is reached. The send may have
+// the queue, or fails them once maxAttempts is reached in the current retry
+// round (attempts - attempt_base). The send may have
 // happened, so the row says "ambiguous"; the provider's idempotency key makes
 // the retry safe.
 func (q *Queue) Reap(ctx context.Context, maxAttempts int) (requeued, failed int, err error) {
