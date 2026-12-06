@@ -67,6 +67,14 @@ curl -s  -XPOST localhost:8080/campaigns/$ID/approve -H 'Content-Type: applicati
 curl -sN localhost:8080/campaigns/$ID/events                    # live status until completed
 ```
 
+Earlier campaigns and failures:
+
+```sh
+curl -s 'localhost:8080/campaigns?limit=5'                       # newest first; next page: &before=<next_before>
+curl -s  localhost:8080/campaigns/$ID/messages/failed            # reason codes, no phone or email
+curl -s -XPOST localhost:8080/campaigns/$ID/retry-failed -H 'Content-Type: application/json' -d '{}'
+```
+
 Errors look like `{"error":{"code","message"}}`. While the campaign is a draft, approving a revision that is no longer current answers `409 content_changed`. Once approved, approving again returns the stored result, whatever revision is named; an empty audience answers `409 empty_audience` unless the body adds `"allow_empty_audience":true`.
 
 ## Screens
@@ -152,11 +160,14 @@ Queue behaviour is tested against real Postgres, never a mock.
 | Shutdown does not strand messages | stop claiming, finish in-flight sends | `TestRun_ShutdownStopsClaimingAndWaitsForInflightSends`, `TestDispatch_CancelBetweenClaimAndConsentReleasesTheMessage` |
 | At most 100 messages per second per channel | burst-1 token bucket taken right before the send, plus a cap on actual send times per 1.02 s | `TestRate_FakeClockCeilingPerChannel`, `TestLimiter_LateWakersDoNotExceedTheCeiling`, `TestRate_RealTimeCeiling` |
 | Nobody is contacted without consent | the compiler wraps every rule in the consent filter; consent is checked again at send time | `TestCompile_consentWrapsWholeTree`, `TestRevokedNeverSelected`, `TestApprove_ConsentRevokedAfterPreview`, `TestDispatch_ConsentRevokedAfterApprovalIsSkipped` |
+| A manual resend never sends twice (while the provider remembers the key) | same idempotency key, campaign row lock, only `failed` rows, `attempts` stays the fence | `TestRetryFailed_ConcurrentDouble`, `TestResend_AmbiguousSendIsReplayedNotRepeated`, `TestRecord_ClaimFromBeforeARequeueIsDropped`, `TestResend_ConsentRevokedAfterFailureIsSkipped` |
 | Only text a human saw is sent | approval names the revision | `TestApprove_PinsTheRevisionTheHumanSaw` |
 
 **Measured rate** (real clock, 8 workers per channel, real Postgres, 350 messages per channel): about 98 msg/s per channel on the development Mac and 88-98 on a 2-CPU Linux container under load, never more than 100 in any one-second window (200 for both channels together). The limiter paces with slots and also caps actual send times, so a stalled process cannot send a burst when it wakes. What it cannot cover is a pause of more than 20 ms between admitting a send and making it.
 
 **Retry:** 5xx, network errors and timeouts back off exponentially with jitter; 429 honours `Retry-After` (capped at 5 minutes) and counts as an attempt; other 4xx fail at once; after `MAX_ATTEMPTS` (5) sends the message is `failed`. An outcome that may have been delivered is marked `ambiguous:` in `last_error`. Details in [ADR-0007](docs/adr/0007-queue-and-dispatch.md).
+
+**Manual retry:** once a campaign is `completed`, its failed messages are listed (reason codes, no contact data) and can be sent again, each with a fresh `MAX_ATTEMPTS` budget. All campaigns are listed at `/campaigns`. Details in [ADR-0011](docs/adr/0011-campaign-list-and-manual-retry.md).
 
 ## LLM output is untrusted
 
@@ -254,12 +265,13 @@ Chosen scope, not accidents. Each ADR has its full list.
 **Scale and delivery**
 - **One dispatcher process.** The rate limiter is in-process: two workers would send 200 per second per channel ([ADR-0007](docs/adr/0007-queue-and-dispatch.md)).
 - Delivery is exactly-once only through the provider's idempotency key. A message that fails after an ambiguous attempt may have arrived.
-- No dead-letter view or manual retry of failed messages.
+- A manual retry of an `ambiguous` message can deliver it twice if the provider no longer remembers the key ([ADR-0011](docs/adr/0011-campaign-list-and-manual-retry.md)).
 - The audience is held in memory at approval: fine for tens of thousands, not millions ([ADR-0006](docs/adr/0006-campaign-api.md)).
 - Stopping the server while content is streaming ends in exit code 1; if the port cannot be bound at start, claimed messages wait for their lease.
 
 **Security**
 - **No authentication, no request rate limit, no Host/Origin check.** With a real key, anyone who reaches the API can spend money ([ADR-0006](docs/adr/0006-campaign-api.md)).
+- **The campaign list makes every campaign discoverable:** anyone who reaches the port can read, approve and resend any of them ([ADR-0011](docs/adr/0011-campaign-list-and-manual-retry.md)).
 - Bidi and zero-width characters in names and edits are not stripped; catalog values go into the prompt unquoted ([ADR-0005](docs/adr/0005-llm-layer.md)).
 
 **Product**
@@ -267,7 +279,7 @@ Chosen scope, not accidents. Each ADR has its full list.
 - Lengths are code points, not SMS segments.
 - The counter's name length is the one stored with the revision. If the audience changed since, it can miss a refusal or warn needlessly ([ADR-0008](docs/adr/0008-frontend-proxy-and-flow.md)).
 - Nothing stops two campaigns from sending the same person the same text.
-- No campaign list: only the last campaign id is remembered in the browser. A refresh during streaming loses the stream.
+- A refresh during streaming loses the stream.
 - Not built: scheduled sending, A/B variants, per-recipient language.
 - Smaller UI items are listed in [ADR-0008](docs/adr/0008-frontend-proxy-and-flow.md).
 
@@ -277,7 +289,7 @@ Chosen scope, not accidents. Each ADR has its full list.
 2. A shared rate budget (Postgres or Redis) so more than one dispatcher can run.
 3. A GSM-7/UCS-2 segment counter, since Turkish letters change SMS cost.
 4. A larger evaluation set written by someone other than the prompt's author, with content quality graded.
-5. A campaign list, a view of failed messages with manual retry, and scheduled sending.
+5. Scheduled sending.
 6. Browser end-to-end tests.
 
 ## Verified from a clean clone
