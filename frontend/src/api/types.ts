@@ -111,6 +111,11 @@ export interface RepeatNotice {
   sms: number
   email: number
   total: number
+  // People with any message from another campaign, whatever its text; never
+  // fewer than the exact counts above.
+  contacted_sms: number
+  contacted_email: number
+  contacted_total: number
 }
 
 export interface FailedPage {

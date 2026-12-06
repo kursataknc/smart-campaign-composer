@@ -73,7 +73,7 @@ Earlier campaigns and failures:
 
 ```sh
 curl -s 'localhost:8080/campaigns?limit=5'                       # newest first; next page: &before=<next_before>
-curl -s 'localhost:8080/campaigns/$ID/repeats?revision=1'          # draft only: how many people already have this exact text (counts)
+curl -s 'localhost:8080/campaigns/$ID/repeats?revision=1'          # draft only: how many people already have this exact text, and how many have any message from another campaign (counts)
 curl -s  localhost:8080/campaigns/$ID/messages/failed            # reason codes, no phone or email
 curl -s -XPOST localhost:8080/campaigns/$ID/retry-failed -H 'Content-Type: application/json' -d '{"round":0}'   # round: retry_round of the failed view; add "confirm_ambiguous":true when `ambiguous` > 0
 ```
@@ -174,7 +174,7 @@ Queue behaviour is tested against real Postgres, never a mock.
 | Nobody is contacted without consent | the compiler wraps every rule in the consent filter; consent is checked again at send time | `TestCompile_consentWrapsWholeTree`, `TestRevokedNeverSelected`, `TestApprove_ConsentRevokedAfterPreview`, `TestDispatch_ConsentRevokedAfterApprovalIsSkipped` |
 | A manual resend never sends twice (while the provider remembers the key); one that may deliver twice needs a confirmation, and rounds are capped | same idempotency key, campaign row lock, only `failed` rows, `attempts` stays the fence; round, limit and confirmation checked on the server | `TestRetryFailed_ConcurrentDouble`, `TestRetryFailed_ConcurrentSameRoundCountsOnce`, `TestRetryFailed_AmbiguousWithoutConfirmationIsRefusedAndQueuesNothing`, `TestRetryFailed_RoundLimit`, `TestRetryFailed_StaleRound`, `TestResend_ForgetfulProviderDeliversTwiceOnlyAfterConfirmation`, `TestResend_AmbiguousSendIsReplayedNotRepeated`, `TestRecord_ClaimFromBeforeARequeueIsDropped`, `TestResend_ConsentRevokedAfterFailureIsSkipped` |
 | Only text a human saw is sent | approval names the revision | `TestApprove_PinsTheRevisionTheHumanSaw` |
-| The same text from two campaigns is noticed, not silently sent | the review step counts people who already have it (rendered text, same channel; sent within 24 hours, queued or possibly delivered) and says so; nothing blocks | `TestRepeats_SameTextCountsPeoplePerChannel`, `TestRepeats_ScheduledPendingRowsCountWhateverTheApprovalAge`, `TestRepeats_SkippedAndCancelledRowsAreNotRepeats`, `TestRepeatsEndpoint` |
+| The same text from two campaigns is noticed, not silently sent | the review step counts people who already have it (rendered text, same channel; sent within 24 hours, queued or possibly delivered) and says so, with a second, muted line for people who have any other message from another campaign; nothing blocks | `TestRepeats_SameTextCountsPeoplePerChannel`, `TestRepeats_ContactedCountsADifferentTextToo`, `TestRepeats_ScheduledPendingRowsCountWhateverTheApprovalAge`, `TestRepeats_SkippedAndCancelledRowsAreNotRepeats`, `TestRepeatsEndpoint` |
 
 **Measured rate** (real clock, 8 workers per channel, real Postgres, 350 messages per channel): about 98 msg/s per channel on the development Mac and 88-98 on a 2-CPU Linux container under load, never more than 100 in any one-second window (200 for both channels together). The limiter paces with slots and also caps actual send times, so a stalled process cannot send a burst when it wakes. What it cannot cover is a pause of more than 20 ms between admitting a send and making it.
 
@@ -295,7 +295,7 @@ Chosen scope, not accidents. Each ADR has its full list.
 - "Added to cart and did not buy" means: a cart event in the window and no order in the window, not "no order after that event" ([ADR-0004](docs/adr/0004-segment-dsl-and-compiler.md)). Product views cannot be targeted; such a brief is declined by the model, which is a prompt rule, not a guarantee.
 - Lengths are code points. The SMS segment figure is an estimate that limits nothing: operators can count differently, national language tables are not counted, and the sources disagree about `Ç`/`ç` ([ADR-0010](docs/adr/0010-sms-segment-counter.md)).
 - The counter's name length is the one stored with the revision. If the audience changed since, it can miss a refusal or warn needlessly ([ADR-0008](docs/adr/0008-frontend-proxy-and-flow.md)).
-- Two campaigns can still send the same person the same text. The review step warns (counts only: people who got or will get exactly that text in the last 24 hours, [ADR-0013](docs/adr/0013-repeat-notice.md)); it does not block, and a copy that differs by one word is not noticed.
+- Two campaigns can still send the same person the same text. The review step warns (counts only: people who got or will get exactly that text in the last 24 hours, [ADR-0013](docs/adr/0013-repeat-notice.md)); it does not block. A copy that differs by one word is not exact, so a second, muted line counts people who have any message from another campaign in the same window; it cannot tell a reminder from a different offer.
 - An approval with no send time cannot be cancelled from the screen: the campaign is sending within a poll, so the Cancel button exists only for a scheduled send. The API allows a cancel until the first message is claimed.
 - A refresh during streaming loses the stream.
 - Not built: A/B variants, per-recipient language, editing or pausing a scheduled campaign (cancel and approve again).

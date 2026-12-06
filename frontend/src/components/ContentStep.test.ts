@@ -564,7 +564,7 @@ describe('SMS segment estimate', () => {
 
 describe('repeat notice in review', () => {
   it('shows beside the approval, follows the revision, and never disables Approve', async () => {
-    const repeats = vi.fn(async (_id: string, rev: number) => ({ revision: rev, sms: rev === 1 ? 2 : 0, email: 0, total: rev === 1 ? 2 : 0 }))
+    const repeats = vi.fn(async (_id: string, rev: number) => ({ revision: rev, sms: rev === 1 ? 2 : 0, email: 0, total: rev === 1 ? 2 : 0, contacted_sms: rev === 1 ? 2 : 0, contacted_email: 0, contacted_total: rev === 1 ? 2 : 0 }))
     const s = await setup()
     ;(s.client as unknown as { repeats: unknown }).repeats = repeats
     await s.w.get('[data-test=generate]').trigger('click')
@@ -579,12 +579,25 @@ describe('repeat notice in review', () => {
 
   it('is not asked for while the content is still streaming', async () => {
     const s = await setup()
-    const repeats = vi.fn(async () => ({ revision: 1, sms: 1, email: 0, total: 1 }))
+    const repeats = vi.fn(async () => ({ revision: 1, sms: 1, email: 0, total: 1, contacted_sms: 1, contacted_email: 0, contacted_total: 1 }))
     ;(s.client as unknown as { repeats: unknown }).repeats = repeats
     await s.w.get('[data-test=generate]').trigger('click')
     s.gate.push(preview('Hi'))
     await flushPromises()
     expect(repeats).not.toHaveBeenCalled()
+    expect(s.w.find('[data-test=repeat-notice]').exists()).toBe(false)
+    s.w.unmount()
+  })
+
+  it('is hidden while the editor holds unsaved text, which it no longer describes', async () => {
+    const repeats = vi.fn(async (_id: string, rev: number) => ({ revision: rev, sms: 2, email: 0, total: 2, contacted_sms: 2, contacted_email: 0, contacted_total: 2 }))
+    const s = await setup()
+    ;(s.client as unknown as { repeats: unknown }).repeats = repeats
+    await s.w.get('[data-test=generate]').trigger('click')
+    s.gate.push(final({ revision: 1 }))
+    await flushPromises()
+    expect(s.w.find('[data-test=repeat-notice]').exists()).toBe(true)
+    await s.w.get('[data-test=sms]').setValue('Something else entirely')
     expect(s.w.find('[data-test=repeat-notice]').exists()).toBe(false)
     s.w.unmount()
   })

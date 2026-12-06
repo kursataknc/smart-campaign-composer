@@ -26,4 +26,13 @@ test('a draft whose text another campaign already sent shows a notice that block
   await expect(page.getByTestId('revision')).toContainText('Revision 2')
   await expect(page.getByTestId('repeat-notice')).toHaveCount(0)
   await expect(page.getByTestId('approve')).toBeEnabled()
+
+  // A real model rewrites the copy, so the exact-text notice goes quiet. The
+  // same people still have a message from the other campaign, and a muted line
+  // says so without calling it exact.
+  const contacted = page.getByTestId('repeat-contacted')
+  await expect(contacted).toBeVisible()
+  await expect(contacted).toContainText('also have a message from another campaign')
+  await expect(contacted).not.toContainText('exact')
+  await expectAccessibleBothSchemes(page, 'the contacted line')
 })

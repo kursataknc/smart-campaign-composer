@@ -24,4 +24,17 @@ The case says the same person never gets the same message twice. The system guar
 - The read renders every recipient and looks each one up in `messages`. The first version had no index that led with the user (the unique index leads with `campaign_id`), and at 200,000 message rows (40 campaigns of 5,000 people, a 192-person audience) the read took about 1.5 s against 12 ms with 428 rows. Migration `0009` adds `messages_user_channel_idx (user_id, channel)`; the same read then took about 12 ms, and `TestRepeats_LookupUsesTheUserChannelIndex` keeps the access path. Not measured: millions of rows, an audience of tens of thousands, or the cost of the extra index on the queue's inserts.
 - Nothing prevents a second approval after the warning; that is the point of D1.
 
-Plan: no separate plan file; the design points were settled in the planning session before the first test.
+## Updated 2026-12-06 (Phase 14c): two tiers, after an independent review
+Context: the notice compared exact text, but a real model rewrites the copy for every campaign, so the same brief approved twice rarely matched. It fired for the demo model (one fixed copy) and for copy-and-paste, not for the case it was written for. An independent review of Phase 14b also found two defects in the notice itself.
+
+- **D1 is now two tiers.** The read keeps `sms`, `email`, `total` (exact rendered text, the strong notice) and adds `contacted_sms`, `contacted_email`, `contacted_total`: people in the audience with *any* counting message from another campaign, whatever its text, under the same rules as D3. `contacted_x >= x` always. The page shows the strong notice as before and, only when the second tier adds people, a muted line ("N people in this audience also have a message from another campaign ... It may be a different text"). Still counts only, still never blocks, same 24 hour window and the same `(user_id, channel)` lookup (no new index).
+- **D3 amended.** Rows of a `cancelled` campaign never count. Cancelling takes two steps (ADR-0012 D6), and between them the campaign's rows are still `queued`; they will never be sent, so they are excluded by joining `campaigns`.
+- **Accessibility and wording.** The notice sits in an always-mounted `role="status"` region, so a screen reader hears it when the read returns. Its text says a failed attempt may have delivered the message, as D3 counts them. It is hidden while the editor holds unsaved text, which it no longer describes (Approve is already disabled then).
+- **Tests added.** Over-limit recipients are left out of both tiers (D2 had no test). Cancelled-before-skipped rows. Superset and once-per-person counting. The contacted tier follows the same row rules.
+
+Alternatives rejected for the second tier:
+- **One strong warning for both.** Two different campaigns reaching one person is often legitimate (a launch and a reminder); one loud warning for both teaches people to ignore it. The second tier is muted on purpose, and says "may be a different text".
+- **Similarity of the briefs or the copy (embeddings, an LLM call).** Not deterministic, hard to test, and a model call on every review.
+- **A longer window or a frequency cap.** One window keeps the explanation and the test simple; a per-person cap is a product decision, listed under "With more time".
+
+Known limits, changed: the exact tier still needs identical text, which is why the second tier exists. The contacted tier counts messages, not meaning: it cannot tell a reminder from a different offer. Not changed: review items 6 (the index test depends on the planner's choice with sequential scans off; no failure observed) and 7 (extra query parameters get 400, by design and tested).
