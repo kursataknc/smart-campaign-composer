@@ -1,6 +1,28 @@
 package llm
 
-import "context"
+import (
+	"context"
+	"strings"
+)
+
+// demoUnsupported is the demo model's answer to a brief about viewed products.
+// The rule language has no product views (ADR-0004, ADR-0009), so a real model
+// declines such a brief; the demo does the same, which lets anyone without an API
+// key see the unsupported-brief screen. The words are matched in the lower-cased
+// brief; any other brief gets the sample segment.
+const demoUnsupported = `{"unsupported":{"reason":"Product views are not stored, so an audience cannot be built from who viewed a product."}}`
+
+var demoUnsupportedWords = []string{"viewed", "görüntüle"}
+
+func demoDeclines(brief string) bool {
+	brief = strings.ToLower(brief)
+	for _, w := range demoUnsupportedWords {
+		if strings.Contains(brief, w) {
+			return true
+		}
+	}
+	return false
+}
 
 // demoSegment is the sample brief's audience: Istanbul users who added to the
 // cart in the last 30 days and did not order in that window (ADR-0004).
@@ -14,9 +36,10 @@ const demoContent = `{"sms_body":"Merhaba {{first_name}}, sepetinde unuttuğun �
 
 type demoModel struct{}
 
-// NewDemoModel is the model behind LLM_MODE=mock: it ignores the brief and
-// always answers with a valid sample segment and valid Turkish copy, so the
-// whole stack runs without an API key. It is not an eval fixture.
+// NewDemoModel is the model behind LLM_MODE=mock: it ignores the brief (one
+// exception: demoUnsupportedWords) and otherwise always answers with a valid
+// sample segment and valid Turkish copy, so the whole stack runs without an API
+// key. It is not an eval fixture.
 func NewDemoModel() Model { return demoModel{} }
 
 func (demoModel) Call(ctx context.Context, req Request, onDelta func(string)) (Response, error) {
@@ -24,8 +47,11 @@ func (demoModel) Call(ctx context.Context, req Request, onDelta func(string)) (R
 		return Response{}, err
 	}
 	out := demoSegment
-	if req.Kind == KindContent {
+	switch {
+	case req.Kind == KindContent:
 		out = demoContent
+	case demoDeclines(req.User):
+		out = demoUnsupported
 	}
 	if onDelta != nil {
 		r := []rune(out)
