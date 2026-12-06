@@ -184,7 +184,7 @@ export const useCampaignStore = defineStore('campaign', () => {
 
   // resendFailed reports whether the delivery status must be read again: after
   // a resend, or when the campaign turns out not to be completed any more.
-  async function resendFailed(): Promise<boolean> {
+  async function resendFailed(o: { round: number; confirmAmbiguous: boolean }): Promise<boolean> {
     const s = state.value
     if (s.phase !== 'approved' || resending.value) return false
     const id = s.campaign.id
@@ -194,7 +194,7 @@ export const useCampaignStore = defineStore('campaign', () => {
     try {
       let c: Campaign
       try {
-        c = (await api().retryFailed(id)).campaign
+        c = (await api().retryFailed(id, { round: o.round, confirm_ambiguous: o.confirmAmbiguous })).campaign
       } catch (e) {
         if (!(e instanceof ApiError) || e.code !== 'invalid_state') throw e
         c = await api().getCampaign(id) // resent elsewhere: show what it is now
