@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { createClient, type Client } from '../api/client'
 import { ApiError } from '../api/errors'
-import type { ContentFields } from '../api/types'
+import type { Campaign, ContentFields } from '../api/types'
 import { canApprove, transition, type FlowEvent, type FlowState } from '../flow/machine'
 import { clearLastCampaignId, setLastCampaignId } from '../lib/storage'
 
@@ -72,6 +72,7 @@ export const useCampaignStore = defineStore('campaign', () => {
   }
 
   async function restore(id: string): Promise<void> {
+    resendError.value = null
     dispatch({ type: 'restore-start' })
     const my = ++epoch
     try {
@@ -175,11 +176,45 @@ export const useCampaignStore = defineStore('campaign', () => {
     }
   }
 
+  // The campaign a resend is in flight for (not a flag: leaving for another
+  // campaign must not close that one's button).
+  const resendingId = ref<string | null>(null)
+  const resending = computed(() => resendingId.value !== null && resendingId.value === campaign.value?.id)
+  const resendError = ref<string | null>(null)
+
+  // resendFailed reports whether the delivery status must be read again: after
+  // a resend, or when the campaign turns out not to be completed any more.
+  async function resendFailed(): Promise<boolean> {
+    const s = state.value
+    if (s.phase !== 'approved' || resending.value) return false
+    const id = s.campaign.id
+    resendingId.value = id // before the first await: a second click sends nothing
+    resendError.value = null
+    const my = epoch
+    try {
+      let c: Campaign
+      try {
+        c = (await api().retryFailed(id)).campaign
+      } catch (e) {
+        if (!(e instanceof ApiError) || e.code !== 'invalid_state') throw e
+        c = await api().getCampaign(id) // resent elsewhere: show what it is now
+      }
+      if (my !== epoch) return false
+      dispatch({ type: 'resent', campaign: c })
+      return true
+    } catch (e) {
+      if (my === epoch) resendError.value = codeOf(e)
+      return false
+    } finally {
+      if (resendingId.value === id) resendingId.value = null
+    }
+  }
+
   function reset(): void {
     epoch++
     abortGenerate()
     dispatch({ type: 'reset' })
   }
 
-  return { state, campaign, freshId, create, cancelCreate, restore, reload, generate, abortGenerate, save, approve, reset }
+  return { state, campaign, freshId, create, cancelCreate, restore, reload, generate, abortGenerate, save, approve, resending, resendError, resendFailed, reset }
 })

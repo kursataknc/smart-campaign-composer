@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import type { Counts } from '../api/types'
+import { statusLabels } from '../lib/status'
 import { useAnnounceStore } from '../stores/announce'
 import { useCampaignStore } from '../stores/campaign'
 import { useLiveStore } from '../stores/live'
+import FailedMessages from './FailedMessages.vue'
 
 const campaignStore = useCampaignStore()
 const live = useLiveStore()
@@ -22,7 +24,16 @@ const failed = computed(() => sms.value.failed + email.value.failed)
 const percent = computed(() => (total.value > 0 ? Math.min(100, Math.round((done.value / total.value) * 100)) : 0))
 
 const status = computed(() => snap.value?.status ?? campaign.value?.status ?? 'approved')
-const statusText = computed(() => ({ approved: 'Approved, waiting to start', sending: 'Sending', completed: 'Completed', draft: 'Draft', cancelled: 'Cancelled' })[status.value])
+const statusText = computed(() => statusLabels[status.value])
+
+const statusLine = ref<HTMLElement | null>(null)
+async function resend(): Promise<void> {
+  const id = campaign.value?.id
+  if (!id || !(await campaignStore.resendFailed())) return
+  live.restart(id)
+  await nextTick()
+  statusLine.value?.focus() // the button is gone: keep the keyboard user here
+}
 
 const warningText: Record<string, string> = {
   all_recipients_skipped: 'Every recipient was skipped, so nothing was or will be delivered (consent withdrawn or the text was over a limit for all of them).',
@@ -64,7 +75,7 @@ const cols = ['queued', 'sending', 'sent', 'failed', 'skipped'] as const
 
 <template>
   <div class="narrow">
-    <p>
+    <p ref="statusLine" tabindex="-1" data-test="status-line">
       Status: <strong data-test="status">{{ statusText }}</strong>
     </p>
     <p v-if="live.phase === 'connecting'" class="muted" data-test="connection">Connecting to live status…</p>
@@ -99,6 +110,7 @@ const cols = ['queued', 'sending', 'sent', 'failed', 'skipped'] as const
     </table>
 
     <p v-if="failed > 0" class="notice error" data-test="failed-note"><strong data-mark="Failed:">{{ failed }} {{ failed === 1 ? 'message' : 'messages' }} failed</strong> after all retries.</p>
+    <FailedMessages v-if="failed > 0 && status === 'completed' && campaign" :key="campaign.id" :campaign-id="campaign.id" @resend="resend" />
     <div v-if="notices.length" class="notice warn" data-test="notices">
       <p v-for="(n, i) in notices" :key="i">{{ n }}</p>
     </div>

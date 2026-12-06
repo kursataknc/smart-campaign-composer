@@ -106,5 +106,12 @@ export const useLiveStore = defineStore('live', () => {
     if (id) connect(id)
   }
 
-  return { phase, snapshot, connect, close, retry }
+  // restart follows a campaign that was reopened: its old numbers say
+  // "completed", so they are dropped rather than shown while reconnecting.
+  function restart(campaignId: string): void {
+    snapshot.value = null
+    connect(campaignId)
+  }
+
+  return { phase, snapshot, connect, close, retry, restart }
 })

@@ -1,6 +1,6 @@
 import { vi } from 'vitest'
 import type { Client } from '../api/client'
-import type { Campaign, Content, StreamEvent } from '../api/types'
+import type { Campaign, CampaignListItem, Content, StreamEvent } from '../api/types'
 
 export function makeContent(over: Partial<Content> = {}): Content {
   return { revision: 1, source: 'llm', sms_body: 'Hi {{first_name}}', email_subject: 'Subject', email_body: 'Body', max_first_name_runes: 0, ...over }
@@ -24,6 +24,19 @@ export function makeCampaign(over: Partial<Campaign> = {}): Campaign {
   }
 }
 
+export function makeListItem(over: Partial<CampaignListItem> = {}): CampaignListItem {
+  return {
+    id: '11111111-1111-4111-8111-111111111111',
+    brief: 'Remind cart abandoners',
+    status: 'completed',
+    model: 'demo',
+    created_at: '2026-12-02T10:00:00Z',
+    approved_at: null,
+    messages: { total: 0, sent: 0, failed: 0, skipped: 0 },
+    ...over,
+  }
+}
+
 export const emptyAudience = (): Campaign['segment'] => ({ rule: { and: [] }, audience: { sms: 0, email: 0, total: 0 }, warnings: ['empty_audience'] })
 
 // A scripted stream: yields the events in order, optionally waiting on gates.
@@ -40,6 +53,9 @@ export function fakeClient(over: Partial<Client> = {}): FakeClient {
     editContent: vi.fn(async () => makeContent({ revision: 2, source: 'human_edit' })),
     approve: vi.fn(async () => makeCampaign({ status: 'approved' })),
     streamContent: vi.fn(() => scripted([])),
+    listCampaigns: vi.fn(async () => ({ campaigns: [], next_before: null })),
+    failedMessages: vi.fn(async () => ({ total: 0, ambiguous: 0, messages: [], next_after: null })),
+    retryFailed: vi.fn(async () => ({ requeued: 0, campaign: makeCampaign({ status: 'completed' }) })),
   }
   return { ...base, ...over } as unknown as FakeClient
 }
