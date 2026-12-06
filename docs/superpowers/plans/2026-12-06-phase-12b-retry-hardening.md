@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Work only in `/Users/kursataknc/Developer/insiderone`, branch `feat/phase-12b-retry-hardening` (from main `ca539d5`); do not switch branches. Default ports (8080/8081/9090/5432/5433). Stop the stack with `docker compose stop`; `make down` only when the database volume should be deleted.
+- Work only in `<repo>`, branch `feat/phase-12b-retry-hardening` (from main `ca539d5`); do not switch branches. Default ports (8080/8081/9090/5432/5433). Stop the stack with `docker compose stop`; `make down` only when the database volume should be deleted.
 - Code, comments, commits, docs in English. Commits: Conventional, atomic, build never broken, end with `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`. No push, no merge.
 - TDD: RED output shown, then GREEN. Tests run `-count=1 -race`, real Postgres, no API key, no network.
 - Out of scope: excluding permanent failures, list cursor/total performance, `CONCURRENTLY`, Phase 13 scheduling.
