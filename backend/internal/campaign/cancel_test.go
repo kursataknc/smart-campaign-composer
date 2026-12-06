@@ -3,6 +3,7 @@ package campaign
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -130,39 +131,42 @@ func TestCancel_CompletedAndDraftAndUnknown(t *testing.T) {
 // with every row skipped; a cancel before the approval is refused.
 func TestApproveAndCancel_Concurrent(t *testing.T) {
 	for i := 0; i < 15; i++ {
-		e, id := approvable(t)
-		start := make(chan struct{})
-		var wg sync.WaitGroup
-		var approveErr, cancelErr error
-		wg.Add(2)
-		go func() {
-			defer wg.Done()
-			<-start
-			_, approveErr = e.svc.Approve(context.Background(), id, ApproveOptions{Revision: 1, SendAt: sendAtOf(testNow.Add(time.Hour))})
-		}()
-		go func() {
-			defer wg.Done()
-			<-start
-			_, cancelErr = e.svc.Cancel(context.Background(), id)
-		}()
-		close(start)
-		wg.Wait()
-		if approveErr != nil {
-			t.Fatalf("round %d: approve: %v", i, approveErr)
-		}
-		status := e.state(t, id)
-		switch {
-		case errors.Is(cancelErr, ErrInvalidState):
-			if got := e.count(t, `SELECT count(*) FROM messages WHERE campaign_id = $1::uuid AND status = 'queued'`, id); got != 3 || status[:8] != "approved" {
-				t.Fatalf("round %d: cancel lost but state = %s, queued = %d", i, status, got)
+		i := i
+		t.Run(fmt.Sprintf("round%d", i), func(t *testing.T) { // one subtest per round: its database is dropped at once
+			e, id := approvable(t)
+			start := make(chan struct{})
+			var wg sync.WaitGroup
+			var approveErr, cancelErr error
+			wg.Add(2)
+			go func() {
+				defer wg.Done()
+				<-start
+				_, approveErr = e.svc.Approve(context.Background(), id, ApproveOptions{Revision: 1, SendAt: sendAtOf(testNow.Add(time.Hour))})
+			}()
+			go func() {
+				defer wg.Done()
+				<-start
+				_, cancelErr = e.svc.Cancel(context.Background(), id)
+			}()
+			close(start)
+			wg.Wait()
+			if approveErr != nil {
+				t.Fatalf("round %d: approve: %v", i, approveErr)
 			}
-		case cancelErr == nil:
-			if got := e.count(t, `SELECT count(*) FROM messages WHERE campaign_id = $1::uuid AND status = 'skipped'`, id); got != 3 || status[:9] != "cancelled" {
-				t.Fatalf("round %d: cancel won but state = %s, skipped = %d", i, status, got)
+			status := e.state(t, id)
+			switch {
+			case errors.Is(cancelErr, ErrInvalidState):
+				if got := e.count(t, `SELECT count(*) FROM messages WHERE campaign_id = $1::uuid AND status = 'queued'`, id); got != 3 || status[:8] != "approved" {
+					t.Fatalf("round %d: cancel lost but state = %s, queued = %d", i, status, got)
+				}
+			case cancelErr == nil:
+				if got := e.count(t, `SELECT count(*) FROM messages WHERE campaign_id = $1::uuid AND status = 'skipped'`, id); got != 3 || status[:9] != "cancelled" {
+					t.Fatalf("round %d: cancel won but state = %s, skipped = %d", i, status, got)
+				}
+			default:
+				t.Fatalf("round %d: cancel: %v", i, cancelErr)
 			}
-		default:
-			t.Fatalf("round %d: cancel: %v", i, cancelErr)
-		}
+		})
 	}
 }
 
@@ -174,42 +178,45 @@ func TestApproveAndCancel_Concurrent(t *testing.T) {
 func TestCancelAndFirstClaim_Concurrent(t *testing.T) {
 	cancelWins, claimWins := 0, 0
 	for i := 0; i < 30; i++ {
-		e, id := approvable(t)
-		approveAt(t, e, id, nil)
-		start := make(chan struct{})
-		var wg sync.WaitGroup
-		var cancelErr error
-		claimed := 0
-		wg.Add(2)
-		go func() {
-			defer wg.Done()
-			<-start
-			_, cancelErr = e.svc.Cancel(context.Background(), id)
-		}()
-		go func() {
-			defer wg.Done()
-			<-start
-			got, _ := e.queue().Claim(context.Background(), provider.ChannelSMS, 10, time.Minute)
-			claimed = len(got)
-		}()
-		close(start)
-		wg.Wait()
-		leased := e.count(t, `SELECT count(*) FROM messages WHERE campaign_id = $1::uuid AND status = 'sending'`, id)
-		status := e.count(t, `SELECT count(*) FROM campaigns WHERE id = $1::uuid AND status = 'cancelled'`, id)
-		switch {
-		case cancelErr == nil:
-			cancelWins++
-			if leased != 0 || claimed != 0 || status != 1 {
-				t.Fatalf("round %d: cancel won but %d rows leased (claim returned %d), cancelled = %d", i, leased, claimed, status)
+		i := i
+		t.Run(fmt.Sprintf("round%d", i), func(t *testing.T) {
+			e, id := approvable(t)
+			approveAt(t, e, id, nil)
+			start := make(chan struct{})
+			var wg sync.WaitGroup
+			var cancelErr error
+			claimed := 0
+			wg.Add(2)
+			go func() {
+				defer wg.Done()
+				<-start
+				_, cancelErr = e.svc.Cancel(context.Background(), id)
+			}()
+			go func() {
+				defer wg.Done()
+				<-start
+				got, _ := e.queue().Claim(context.Background(), provider.ChannelSMS, 10, time.Minute)
+				claimed = len(got)
+			}()
+			close(start)
+			wg.Wait()
+			leased := e.count(t, `SELECT count(*) FROM messages WHERE campaign_id = $1::uuid AND status = 'sending'`, id)
+			status := e.count(t, `SELECT count(*) FROM campaigns WHERE id = $1::uuid AND status = 'cancelled'`, id)
+			switch {
+			case cancelErr == nil:
+				cancelWins++
+				if leased != 0 || claimed != 0 || status != 1 {
+					t.Fatalf("round %d: cancel won but %d rows leased (claim returned %d), cancelled = %d", i, leased, claimed, status)
+				}
+			case errors.Is(cancelErr, ErrCancelTooLate):
+				claimWins++
+				if leased != claimed || claimed == 0 || status != 0 {
+					t.Fatalf("round %d: claim won but leased = %d, claim returned %d, cancelled = %d", i, leased, claimed, status)
+				}
+			default:
+				t.Fatalf("round %d: cancel: %v", i, cancelErr)
 			}
-		case errors.Is(cancelErr, ErrCancelTooLate):
-			claimWins++
-			if leased != claimed || claimed == 0 || status != 0 {
-				t.Fatalf("round %d: claim won but leased = %d, claim returned %d, cancelled = %d", i, leased, claimed, status)
-			}
-		default:
-			t.Fatalf("round %d: cancel: %v", i, cancelErr)
-		}
+		})
 	}
 	t.Logf("cancel won %d, first claim won %d of 30", cancelWins, claimWins)
 }
