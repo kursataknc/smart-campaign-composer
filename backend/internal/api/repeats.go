@@ -9,7 +9,8 @@ import (
 )
 
 // repeats reports how many people in the draft's audience would get text that
-// another campaign already sent or queued for them. Counts only, for one
+// another campaign already sent or queued for them (exact text), and how many
+// have any message from another campaign (contacted). Counts only, for one
 // content revision; it never blocks an approval.
 func (s *Server) repeats(w http.ResponseWriter, r *http.Request) {
 	q, err := url.ParseQuery(r.URL.RawQuery)
@@ -32,5 +33,9 @@ func (s *Server) repeats(w http.ResponseWriter, r *http.Request) {
 		SMS      int `json:"sms"`
 		Email    int `json:"email"`
 		Total    int `json:"total"`
-	}{n.Revision, n.SMS, n.Email, n.Total})
+
+		ContactedSMS   int `json:"contacted_sms"`
+		ContactedEmail int `json:"contacted_email"`
+		ContactedTotal int `json:"contacted_total"`
+	}{n.Revision, n.SMS, n.Email, n.Total, n.ContactedSMS, n.ContactedEmail, n.ContactedTotal})
 }

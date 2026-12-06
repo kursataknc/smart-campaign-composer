@@ -20,11 +20,12 @@ func TestRepeatsEndpoint(t *testing.T) {
 	f.stream(t, b)
 
 	r := f.do(t, "GET", "/campaigns/"+b+"/repeats?revision=1", "", "")
-	if r.Status != 200 || get(r.JSON, "revision") != 1.0 || get(r.JSON, "sms") != 2.0 || get(r.JSON, "email") != 1.0 || get(r.JSON, "total") != 2.0 {
+	if r.Status != 200 || get(r.JSON, "revision") != 1.0 || get(r.JSON, "sms") != 2.0 || get(r.JSON, "email") != 1.0 || get(r.JSON, "total") != 2.0 ||
+		get(r.JSON, "contacted_sms") != 2.0 || get(r.JSON, "contacted_email") != 1.0 || get(r.JSON, "contacted_total") != 2.0 {
 		t.Fatalf("%d %s", r.Status, r.Raw)
 	}
-	if n := strings.Count(r.Raw, ":"); n != 4 {
-		t.Errorf("only revision, sms, email and total may be returned, got %s", r.Raw)
+	if n := strings.Count(r.Raw, ":"); n != 7 {
+		t.Errorf("only the revision and the two tiers of counts may be returned, got %s", r.Raw)
 	}
 	for _, c := range []struct {
 		path   string
