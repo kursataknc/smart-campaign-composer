@@ -3,6 +3,7 @@ package campaign
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -175,5 +176,39 @@ func TestRepeats_IgnoresTheCampaignsOwnMessages(t *testing.T) {
 		VALUES ($1::uuid, 1, 'sms', 'Merhaba Ayşe, sepetin seni bekliyor! %30 indirim.', 'k', $2)`, c.ID, e.clk.Now())
 	if got := e.repeats(t, c.ID); got.Total != 0 {
 		t.Fatalf("own row counted: %+v", got)
+	}
+}
+
+// Looking a person up must not read the whole messages table: at 200,000 rows
+// the endpoint took 1.5 s without an index on (user_id, channel) and 12 ms with
+// one (measured by hand). With sequential scans disabled the plan shows which
+// access path the query was written for.
+func TestRepeats_LookupUsesTheUserChannelIndex(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	tx, err := e.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `SET LOCAL enable_seqscan = off`); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := tx.Query(ctx, `EXPLAIN `+repeatsSQL,
+		"00000000-0000-0000-0000-000000000000", []int64{1}, []*string{nil}, []string{"x"}, "sms", e.clk.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var plan string
+	for rows.Next() {
+		var line string
+		if err := rows.Scan(&line); err != nil {
+			t.Fatal(err)
+		}
+		plan += line + "\n"
+	}
+	rows.Close()
+	if !strings.Contains(plan, "messages_user_channel_idx") {
+		t.Errorf("the lookup does not use messages_user_channel_idx:\n%s", plan)
 	}
 }

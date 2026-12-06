@@ -15,6 +15,22 @@ import (
 // A message that has not been sent yet counts whatever its age.
 const RepeatWindow = 24 * time.Hour
 
+// repeatsSQL finds, among the given recipients ($2 users, $3 subjects, $4
+// bodies, $5 channel, $6 the start of the window), those with a message of
+// another campaign ($1) that has the same text and still counts (see Repeats).
+// The lookup per person is by (user_id, channel): migration 0009.
+const repeatsSQL = `SELECT DISTINCT t.user_id
+	FROM unnest($2::bigint[], $3::text[], $4::text[]) AS t(user_id, subject, body)
+	WHERE EXISTS (
+		SELECT 1 FROM messages m
+		WHERE m.campaign_id <> $1::uuid AND m.channel = $5::channel AND m.user_id = t.user_id
+		  AND m.rendered_body = t.body AND m.rendered_subject IS NOT DISTINCT FROM t.subject
+		  AND (m.status IN ('queued', 'sending')
+		    OR (m.status = 'sent' AND m.sent_at > $6)
+		    OR (m.status = 'failed' AND EXISTS (SELECT 1 FROM message_attempts a
+		          WHERE a.message_id = m.id AND a.at > $6 AND a.outcome IN (` + queue.AmbiguousOutcomesSQL + `))))
+	)`
+
 // RepeatNotice says how many people would receive, from this draft, exactly
 // the text another campaign has sent them or is about to send them. It is
 // information for the marketer: nothing is blocked, and it holds counts only.
@@ -103,17 +119,7 @@ func (s *Service) Repeats(ctx context.Context, id string, revision int) (RepeatN
 		if len(userIDs) == 0 {
 			continue
 		}
-		rows, err := s.d.Pool.Query(ctx, `SELECT DISTINCT t.user_id
-			FROM unnest($2::bigint[], $3::text[], $4::text[]) AS t(user_id, subject, body)
-			WHERE EXISTS (
-				SELECT 1 FROM messages m
-				WHERE m.campaign_id <> $1::uuid AND m.channel = $5::channel AND m.user_id = t.user_id
-				  AND m.rendered_body = t.body AND m.rendered_subject IS NOT DISTINCT FROM t.subject
-				  AND (m.status IN ('queued', 'sending')
-				    OR (m.status = 'sent' AND m.sent_at > $6)
-				    OR (m.status = 'failed' AND EXISTS (SELECT 1 FROM message_attempts a
-				          WHERE a.message_id = m.id AND a.at > $6 AND a.outcome IN (`+queue.AmbiguousOutcomesSQL+`))))
-			)`, id, userIDs, subjects, bodies, string(ch), since)
+		rows, err := s.d.Pool.Query(ctx, repeatsSQL, id, userIDs, subjects, bodies, string(ch), since)
 		if err != nil {
 			return RepeatNotice{}, fmt.Errorf("campaign: repeats on %s: %w", ch, err)
 		}
